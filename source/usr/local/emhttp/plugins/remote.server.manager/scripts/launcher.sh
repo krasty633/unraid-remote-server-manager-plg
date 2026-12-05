@@ -4,16 +4,28 @@ set -euo pipefail
 umask 077
 
 RUNTIME="/run/remote-server-manager"
-WORKER="/usr/local/emhttp/plugins/remote.server.manager/scripts/worker.sh"
-VALIDATOR="/usr/local/emhttp/plugins/remote.server.manager/scripts/validate-power.php"
-POWER_ENABLE="/run/remote-server-manager/power-enabled"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKER="$SCRIPT_DIR/worker.sh"
+VALIDATOR="$SCRIPT_DIR/validate-power.php"
+PROFILE="$SCRIPT_DIR/start-profile.php"
+POWER_ENABLE="$RUNTIME/power-enabled"
 ACTION="${1:-}"
+SERVER_ID="${2:-}"
 
-source "$(dirname -- "${BASH_SOURCE[0]}")/history.sh"
+source "$SCRIPT_DIR/history.sh"
 
 case "$ACTION" in
-    status|start|stop) ;;
-    *) exit 64 ;;
+    status|start|stop)
+        [[ $# -eq 1 ]] || exit 64
+        ;;
+    server_start)
+        [[ $# -eq 2 ]] || exit 64
+        [[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] ||
+            exit 64
+        ;;
+    *)
+        exit 64
+        ;;
 esac
 
 install -d -m 700 "$RUNTIME"
@@ -21,16 +33,34 @@ install -d -m 700 "$RUNTIME"
 exec 9>"$RUNTIME/worker.lock"
 flock -n 9 || exit 75
 
-# Validate power preconditions under the exclusive worker lock.
 if [[ "$ACTION" != "status" ]]; then
     [[ -f "$POWER_ENABLE" ]] || exit 77
-    [[ -r "$VALIDATOR" ]] || exit 69
-    /usr/bin/php "$VALIDATOR" "$ACTION" || exit 76
+
+    if [[ -e /mnt/cache/.kvm/server-start.pending ]]; then
+        exit 76
+    fi
+
+    if [[ "$ACTION" == "server_start" ]]; then
+        [[ -r "$PROFILE" ]] || exit 69
+
+        /usr/bin/php -d auto_prepend_file= \
+            "$PROFILE" "$SERVER_ID" >/dev/null 2>&1 ||
+            exit 76
+
+        [[ ! -e /mnt/cache/.kvm/unraid2-start.pending ]] ||
+            exit 76
+
+        [[ ! -e /mnt/cache/.kvm/unraid2-stop.pending ]] ||
+            exit 76
+    else
+        [[ -r "$VALIDATOR" ]] || exit 69
+
+        /usr/bin/php "$VALIDATOR" "$ACTION" || exit 76
+    fi
 fi
 
 [[ -r "$WORKER" ]] || exit 69
 
-# Preserve the previous power operation before replacing runtime data.
 archive_power_operation "$RUNTIME" || exit 78
 
 JOB_ID=$(cat /proc/sys/kernel/random/uuid)
@@ -41,6 +71,7 @@ STARTED=$(date +%s)
 jq -n \
     --arg id "$JOB_ID" \
     --arg action "$ACTION" \
+    --arg server_id "$SERVER_ID" \
     --argjson started "$STARTED" \
     '{
         id: $id,
@@ -50,7 +81,12 @@ jq -n \
         started: $started,
         finished: null,
         exit_code: null
-    }' > "$RUNTIME/operation.json.tmp"
+    } + (
+        if $action == "server_start"
+        then {server_id: $server_id}
+        else {}
+        end
+    )' > "$RUNTIME/operation.json.tmp"
 
 mv -f "$RUNTIME/operation.json.tmp" \
       "$RUNTIME/operation.json"

@@ -116,12 +116,30 @@ function startJob(): never
 
     $action = $_POST['operation'] ?? '';
 
-    if (!in_array($action, ['status', 'start', 'stop'], true)) {
+    if (!in_array($action, ['status', 'start', 'stop', 'server_start'], true)) {
         respond([
             'ok' => false,
             'error' => 'Invalid operation'
         ], 400);
     }
+
+    $serverId = null;
+
+    if ($action === "server_start") {
+        $serverId = $_POST["server_id"] ?? null;
+
+        if (!is_string($serverId) ||
+            !preg_match(
+                "/^[a-z0-9][a-z0-9_-]{0,63}$/D",
+                $serverId
+            )) {
+            respond([
+                "ok" => false,
+                "error" => "Invalid server ID"
+            ], 400);
+        }
+    }
+
 
     if (!is_readable(RSM_LAUNCHER)) {
         respond([
@@ -136,7 +154,11 @@ function startJob(): never
     // The launcher acquires and transfers the exclusive lock.
     exec(
         '/bin/bash ' . escapeshellarg(RSM_LAUNCHER) .
-        ' ' . escapeshellarg($action) . ' 2>&1',
+        ' ' . escapeshellarg($action) .
+        ($serverId !== null
+            ? ' ' . escapeshellarg($serverId)
+            : '') .
+        ' 2>&1',
         $output,
         $exitCode
     );

@@ -15,7 +15,7 @@ STATE="$RUNTIME/operation.json"
 LOCK="$RUNTIME/worker.lock"
 
 case "$ACTION" in
-    status|start|stop) ;;
+    status|start|stop|server_start) ;;
     *) exit 64 ;;
 esac
 
@@ -38,6 +38,13 @@ jq -e \
 
 STARTED=$(jq -er '.started' "$STATE")
 
+SERVER_ID=""
+
+if [[ "$ACTION" == "server_start" ]]; then
+    SERVER_ID=$(jq -er ".server_id" "$STATE")
+    [[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 65
+fi
+
 write_state() {
     local STATUS="$1"
     local CODE="${2:-null}"
@@ -46,6 +53,7 @@ write_state() {
     jq -n \
         --arg id "$JOB_ID" \
         --arg action "$ACTION" \
+        --arg server_id "$SERVER_ID" \
         --arg status "$STATUS" \
         --argjson pid "$$" \
         --argjson started "$STARTED" \
@@ -59,7 +67,12 @@ write_state() {
             started: $started,
             finished: $finished,
             exit_code: $exit_code
-        }' > "$STATE.tmp"
+        } + (
+            if $action == "server_start"
+            then {server_id: $server_id}
+            else {}
+            end
+        )' > "$STATE.tmp"
 
     mv -f "$STATE.tmp" "$STATE"
 }
@@ -98,7 +111,12 @@ printf '[%s] Worker started: %s\n' \
 printf '[%s] Job ID: %s\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" "$JOB_ID" >> "$LOG"
 
-/bin/bash "$BACKEND" "$ACTION" >> "$LOG" 2>&1
+if [[ "$ACTION" == "server_start" ]]; then
+    /bin/bash "$(dirname -- "${BASH_SOURCE[0]}")/server-start.sh" \
+        "$SERVER_ID" >> "$LOG" 2>&1
+else
+    /bin/bash "$BACKEND" "$ACTION" >> "$LOG" 2>&1
+fi
 
 printf '[%s] Worker completed successfully\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG"
