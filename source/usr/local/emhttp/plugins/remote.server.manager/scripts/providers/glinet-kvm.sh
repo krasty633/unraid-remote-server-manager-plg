@@ -1,0 +1,249 @@
+#!/bin/bash
+
+# GL.iNet KVM Provider
+# The caller must hold the shared KVM management lock.
+
+KVM_AUTH_FILE=""
+
+KVM_CURL=(
+    curl
+    --silent
+    --show-error
+    --fail
+    --connect-timeout 5
+    --max-time 10
+)
+
+kvm_error() {
+    printf 'ERROR - KVM: %s\n' "$*" >&2
+}
+
+kvm_api() {
+    [[ -n "$KVM_AUTH_FILE" ]] &&
+    [[ -s "$KVM_AUTH_FILE" ]] || {
+        kvm_error "No authenticated session"
+        return 1
+    }
+
+    "${KVM_CURL[@]}" \
+        --header "@$KVM_AUTH_FILE" \
+        "$@"
+}
+
+kvm_login() {
+    local TOKEN
+
+    [[ -z "$KVM_AUTH_FILE" ]] || {
+        kvm_error "Session already initialized"
+        return 1
+    }
+
+    [[ -n "${KVM_URL:-}" &&
+       -n "${KVM_USER:-}" &&
+       -n "${KVM_PASSWORD:-}" ]] || {
+        kvm_error "Missing credentials"
+        return 1
+    }
+
+    [[ "$KVM_URL" == https://* ]] || {
+        kvm_error "HTTPS required"
+        return 1
+    }
+
+    KVM_AUTH_FILE=$(mktemp /var/tmp/rsm-kvm-auth.XXXXXX) ||
+        return 1
+
+    if ! TOKEN=$(
+        printf '%s' "$KVM_PASSWORD" |
+            "${KVM_CURL[@]}" \
+                --form-string "user=$KVM_USER" \
+                --form 'passwd=<-' \
+                "$KVM_URL/api/auth/login" |
+            jq -er '
+                select(.ok == true) |
+                .result.token |
+                select(type == "string" and length > 0)
+            '
+    ); then
+        rm -f -- "$KVM_AUTH_FILE"
+        KVM_AUTH_FILE=""
+        kvm_error "Authentication failed"
+        return 1
+    fi
+
+    if ! printf 'token: %s\nCookie: auth_token=%s\n' \
+        "$TOKEN" "$TOKEN" > "$KVM_AUTH_FILE"; then
+        rm -f -- "$KVM_AUTH_FILE"
+        KVM_AUTH_FILE=""
+        return 1
+    fi
+
+    chmod 600 "$KVM_AUTH_FILE" || {
+        rm -f -- "$KVM_AUTH_FILE"
+        KVM_AUTH_FILE=""
+        return 1
+    }
+
+    unset KVM_PASSWORD
+    unset TOKEN
+}
+
+kvm_logout() {
+    local RC=0
+
+    [[ -n "$KVM_AUTH_FILE" ]] || return 0
+
+    if [[ -s "$KVM_AUTH_FILE" ]]; then
+        kvm_api -X POST "$KVM_URL/api/auth/logout" |
+            jq -e '.ok == true' >/dev/null || RC=1
+    fi
+
+    rm -f -- "$KVM_AUTH_FILE" || RC=1
+    KVM_AUTH_FILE=""
+
+    return "$RC"
+}
+
+kvm_get_switch_state() {
+    local STATE
+
+    STATE=$(kvm_api "$KVM_URL/api/switch") ||
+        return 1
+
+    jq -e '
+        .ok == true and
+        (.result.summary.active_port | type == "number") and
+        (.result.summary.active_id | type == "string") and
+        (.result.summary.synced | type == "boolean") and
+        (.result.model.ports | type == "array")
+    ' <<< "$STATE" >/dev/null || {
+        kvm_error "Invalid switch response"
+        return 1
+    }
+
+    printf '%s\n' "$STATE"
+}
+
+kvm_get_ports() {
+    local STATE
+
+    STATE=$(kvm_get_switch_state) || return 1
+
+    jq '
+        .result as $r |
+        [
+            $r.model.ports[] |
+            {
+                index: .channel,
+                id: .id,
+                name: .name,
+                active: (.channel == $r.summary.active_port),
+                video_connected: $r.video.links[.channel],
+                usb_connected: $r.usb_otg.links[.channel]
+            }
+        ]
+    ' <<< "$STATE"
+}
+
+kvm_get_active_port() {
+    local STATE
+
+    STATE=$(kvm_get_switch_state) || return 1
+
+    jq '.result.summary' <<< "$STATE"
+}
+
+kvm_verify_port() {
+    local PORT="${1:?Port index required}"
+    local ID="${2:?Port ID required}"
+    local STATE
+
+    [[ "$PORT" =~ ^(0|[1-9][0-9]*)$ ]] ||
+        return 1
+
+    STATE=$(kvm_get_switch_state) || return 1
+
+    jq -e \
+        --argjson port "$PORT" \
+        --arg id "$ID" '
+        .result.summary.active_port == $port and
+        .result.summary.active_id == $id and
+        .result.summary.synced == true
+    ' <<< "$STATE" >/dev/null || {
+        kvm_error "Port mismatch or switch not synchronized"
+        return 1
+    }
+}
+
+kvm_switch_port() {
+    local PORT="${1:?Port index required}"
+    local ID="${2:?Port ID required}"
+    local STATE
+    local ATTEMPT
+
+    [[ "$PORT" =~ ^(0|[1-9][0-9]*)$ ]] ||
+        return 1
+
+    STATE=$(kvm_get_switch_state) || return 1
+
+    jq -e \
+        --argjson port "$PORT" \
+        --arg id "$ID" '
+        any(.result.model.ports[];
+            .channel == $port and .id == $id)
+    ' <<< "$STATE" >/dev/null || {
+        kvm_error "Unknown KVM port"
+        return 1
+    }
+
+    if jq -e \
+        --argjson port "$PORT" \
+        --arg id "$ID" '
+        .result.summary.active_port == $port and
+        .result.summary.active_id == $id and
+        .result.summary.synced == true
+    ' <<< "$STATE" >/dev/null; then
+        return 0
+    fi
+
+    kvm_api -X POST \
+        "$KVM_URL/api/switch/set_active?port=$PORT" |
+        jq -e '.ok == true' >/dev/null ||
+        return 1
+
+    for ATTEMPT in {1..15}; do
+        sleep 2
+
+        if kvm_verify_port "$PORT" "$ID" 2>/dev/null; then
+            return 0
+        fi
+    done
+
+    kvm_error "Port switch verification timed out"
+    return 1
+}
+
+kvm_get_atx_state() {
+    local PORT="${1:?Port index required}"
+    local ID="${2:?Port ID required}"
+    local STATE
+
+    kvm_verify_port "$PORT" "$ID" || return 1
+
+    STATE=$(kvm_api "$KVM_URL/api/atx") ||
+        return 1
+
+    kvm_verify_port "$PORT" "$ID" || return 1
+
+    jq -e '
+        .ok == true and
+        (.result.enabled | type == "boolean") and
+        (.result.busy | type == "boolean") and
+        (.result.power == "on" or .result.power == "off")
+    ' <<< "$STATE" >/dev/null || {
+        kvm_error "Invalid ATX response"
+        return 1
+    }
+
+    jq '.result' <<< "$STATE"
+}

@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "servers": [
+    {
+      "id": "unraid1",
+      "name": "Unraid1",
+      "management_ip": "192.0.2.18",
+      "webgui_url": "https://unraid1.example.invalid/login",
+      "os": "unraid",
+      "enabled": true,
+      "local_host": true,
+      "power_management": false,
+      "kvm": {
+        "provider": "glinet-kvm",
+        "port": 0,
+        "port_id": "1.1"
+      },
+      "timeouts": {
+        "boot": 300,
+        "shutdown": 300,
+        "poll_interval": 5
+      }
+    },
+    {
+      "id": "omv",
+      "name": "OpenMediaVault",
+      "management_ip": "192.0.2.20",
+      "webgui_url": "https://omv.example.invalid/#/login",
+      "os": "linux",
+      "enabled": true,
+      "local_host": false,
+      "power_management": false,
+      "kvm": {
+        "provider": "glinet-kvm",
+        "port": 1,
+        "port_id": "1.2"
+      },
+      "timeouts": {
+        "boot": 300,
+        "shutdown": 300,
+        "poll_interval": 5
+      }
+    },
+    {
+      "id": "unraid2",
+      "name": "Unraid2",
+      "management_ip": "192.0.2.19",
+      "webgui_url": "https://unraid2.example.invalid/login",
+      "os": "unraid",
+      "enabled": true,
+      "local_host": false,
+      "power_management": true,
+      "kvm": {
+        "provider": "glinet-kvm",
+        "port": 2,
+        "port_id": "1.3"
+      },
+      "timeouts": {
+        "boot": 300,
+        "shutdown": 300,
+        "poll_interval": 5
+      }
+    }
+  ]
+}
