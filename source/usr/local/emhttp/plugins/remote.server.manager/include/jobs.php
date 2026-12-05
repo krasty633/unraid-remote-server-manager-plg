@@ -36,6 +36,25 @@ function readJob(): array
         : ['status' => 'unknown'];
 }
 
+function readPowerHistory(): ?array
+{
+    $file = RSM_RUNTIME . "/last-power.json";
+
+    if (!is_readable($file)) {
+        return null;
+    }
+
+    $history = json_decode((string) file_get_contents($file), true);
+
+    if (!is_array($history) ||
+        !is_array($history["job"] ?? null) ||
+        !is_string($history["log"] ?? null)) {
+        return null;
+    }
+
+    return $history;
+}
+
 function jobStatus(): never
 {
     ensureRuntime();
@@ -70,6 +89,9 @@ function jobStatus(): never
 
     $serverStatus = parseServerStatus($state, $log, $active);
 
+    $lastPower = readPowerHistory();
+    $powerEnabled = is_file(RSM_RUNTIME . "/power-enabled");
+
     if ($available) {
         flock($lock, LOCK_UN);
     }
@@ -81,6 +103,8 @@ function jobStatus(): never
         'active' => $active,
         'job' => $state,
         'server_status' => $serverStatus,
+        'last_power' => $lastPower,
+        'power_enabled' => $powerEnabled,
         'log' => $log,
         'timestamp' => time()
     ]);
@@ -136,6 +160,14 @@ function startJob(): never
             'ok' => false,
             'error' => 'Power operations are disabled by the safety switch.'
         ], 403);
+    }
+
+    if ($exitCode === 78) {
+        respond([
+            "ok" => false,
+            "error" => "Power history archival failed. Existing runtime data preserved.",
+            "exit_code" => 78
+        ], 503);
     }
 
     if ($exitCode !== 0) {

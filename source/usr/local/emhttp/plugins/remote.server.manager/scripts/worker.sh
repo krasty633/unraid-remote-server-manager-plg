@@ -8,6 +8,8 @@ BACKEND="/boot/config/kvm/unraid2-control.sh"
 ACTION="${1:-}"
 JOB_ID="${2:-}"
 
+source "$(dirname -- "${BASH_SOURCE[0]}")/history.sh"
+
 LOG="$RUNTIME/operation.log"
 STATE="$RUNTIME/operation.json"
 LOCK="$RUNTIME/worker.lock"
@@ -73,6 +75,14 @@ finish() {
     fi
 
     write_state "$RESULT" "$RC" "$(date +%s)"
+
+    if [[ "$ACTION" != "status" ]]; then
+        if ! archive_power_operation "$RUNTIME"; then
+            printf "[%s] WARNING - Power history archival failed\n" \
+                "$(date "+%Y-%m-%d %H:%M:%S")" >> "$LOG"
+        fi
+    fi
+
     exit "$RC"
 }
 

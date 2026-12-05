@@ -9,6 +9,8 @@ VALIDATOR="/usr/local/emhttp/plugins/remote.server.manager/scripts/validate-powe
 POWER_ENABLE="/run/remote-server-manager/power-enabled"
 ACTION="${1:-}"
 
+source "$(dirname -- "${BASH_SOURCE[0]}")/history.sh"
+
 case "$ACTION" in
     status|start|stop) ;;
     *) exit 64 ;;
@@ -27,6 +29,9 @@ if [[ "$ACTION" != "status" ]]; then
 fi
 
 [[ -r "$WORKER" ]] || exit 69
+
+# Preserve the previous power operation before replacing runtime data.
+archive_power_operation "$RUNTIME" || exit 78
 
 JOB_ID=$(cat /proc/sys/kernel/random/uuid)
 STARTED=$(date +%s)
