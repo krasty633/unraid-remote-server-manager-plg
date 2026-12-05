@@ -2,6 +2,21 @@ Menu="Utilities MyFavorites"
 Icon="server"
 Title="Remote Server Manager"
 ---
+
+<link rel="stylesheet" href="/plugins/remote.server.manager/assets/server-overview.css">
+
+<div id="rsm-server-overview">
+    <div class="rsm-overview-toolbar">
+        <h2>Server Overview</h2>
+        <span id="rsm-overview-status"></span>
+        <button type="button" id="rsm-overview-refresh">Refresh</button>
+    </div>
+    <div id="rsm-overview-grid"></div>
+</div>
+
+<script src="/plugins/remote.server.manager/assets/kvm-switch.js"></script>
+<script src="/plugins/remote.server.manager/assets/server-overview.js"></script>
+
 <style>
 .rsm-container {
     max-width: 900px;
