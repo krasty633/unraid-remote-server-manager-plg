@@ -13,7 +13,7 @@ STATE="$RUNTIME/operation.json"
 LOCK="$RUNTIME/worker.lock"
 
 case "$ACTION" in
-    status) ;;
+    status|start|stop) ;;
     *) exit 64 ;;
 esac
 

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . "/status.php";
+
 const RSM_RUNTIME = '/run/remote-server-manager';
 const RSM_LAUNCHER = '/usr/local/emhttp/plugins/remote.server.manager/scripts/launcher.sh';
 
@@ -66,6 +68,8 @@ function jobStatus(): never
         ? (string) file_get_contents($logFile)
         : '';
 
+    $serverStatus = parseServerStatus($state, $log, $active);
+
     if ($available) {
         flock($lock, LOCK_UN);
     }
@@ -76,6 +80,7 @@ function jobStatus(): never
         'ok' => true,
         'active' => $active,
         'job' => $state,
+        'server_status' => $serverStatus,
         'log' => $log,
         'timestamp' => time()
     ]);
@@ -87,8 +92,7 @@ function startJob(): never
 
     $action = $_POST['operation'] ?? '';
 
-    // Read-only development stage.
-    if ($action !== 'status') {
+    if (!in_array($action, ['status', 'start', 'stop'], true)) {
         respond([
             'ok' => false,
             'error' => 'Invalid operation'
@@ -108,7 +112,7 @@ function startJob(): never
     // The launcher acquires and transfers the exclusive lock.
     exec(
         '/bin/bash ' . escapeshellarg(RSM_LAUNCHER) .
-        ' status 2>&1',
+        ' ' . escapeshellarg($action) . ' 2>&1',
         $output,
         $exitCode
     );
@@ -117,6 +121,13 @@ function startJob(): never
         respond([
             'ok' => false,
             'error' => 'Another operation is running'
+        ], 409);
+    }
+
+    if ($exitCode === 76) {
+        respond([
+            'ok' => false,
+            'error' => 'Power preconditions not satisfied. Refresh server status.'
         ], 409);
     }
 
