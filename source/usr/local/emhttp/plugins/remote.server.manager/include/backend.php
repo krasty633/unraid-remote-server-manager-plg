@@ -28,8 +28,12 @@ if (!function_exists('csrf_terminate')) {
 }
 
 require_once __DIR__ . "/jobs.php";
+require_once __DIR__ . "/server-api.php";
 
 switch ($_POST["action"] ?? "") {
+    case "server_list":
+        serverList();
+        break;
     case "job_start":
         startJob();
         break;
