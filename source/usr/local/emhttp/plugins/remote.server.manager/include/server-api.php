@@ -42,8 +42,10 @@ function buildServerList(array $registry): array
 function serverList(): never
 {
     try {
-        $registry = loadServerRegistry();
-        $response = buildServerList($registry);
+        $snapshot = loadServerRegistrySnapshot();
+
+        $response = buildServerList($snapshot['registry']);
+        $response['revision'] = $snapshot['revision'];
     } catch (Throwable $e) {
         error_log(
             'Remote Server Manager: ' . $e->getMessage()

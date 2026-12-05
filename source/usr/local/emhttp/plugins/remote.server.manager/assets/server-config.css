@@ -1,0 +1,140 @@
+#rsm-config-panel {
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 6px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+#rsm-config-panel[hidden] {
+    display: none !important;
+}
+
+.rsm-config-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 15px;
+    margin-bottom: 16px;
+}
+
+.rsm-config-toolbar h3 {
+    margin: 0;
+}
+
+#rsm-config-status {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.rsm-config-error {
+    color: #e57373;
+}
+
+.rsm-config-success {
+    color: #4caf50;
+}
+
+.rsm-config-profile {
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 5px;
+    margin-bottom: 12px;
+    padding: 16px;
+}
+
+.rsm-config-profile-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.rsm-config-profile-header .fa-server {
+    color: #e88b36;
+    font-size: 20px;
+}
+
+.rsm-config-profile-name {
+    font-size: 14px;
+    font-weight: bold;
+    overflow-wrap: anywhere;
+}
+
+.rsm-config-profile-summary {
+    flex: 1;
+    font-size: 12px;
+    opacity: 0.7;
+    overflow-wrap: anywhere;
+}
+
+.rsm-config-profile-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.rsm-config-profile-actions button {
+    margin: 0;
+    font-size: 11px;
+}
+
+.rsm-config-fields {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    gap: 16px;
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.rsm-config-fields[hidden] {
+    display: none !important;
+}
+
+.rsm-config-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+}
+
+.rsm-config-field input:not([type="checkbox"]),
+.rsm-config-field select {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+}
+
+.rsm-config-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.rsm-config-checkbox input {
+    margin: 0;
+}
+
+.rsm-config-actions,
+.rsm-config-save-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.rsm-config-actions {
+    justify-content: space-between;
+    margin-top: 18px;
+}
+
+.rsm-config-actions button {
+    margin: 0;
+}
+
+#rsm-overview-grid[hidden] {
+    display: none !important;
+}

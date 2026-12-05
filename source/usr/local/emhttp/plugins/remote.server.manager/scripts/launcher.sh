@@ -8,9 +8,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKER="$SCRIPT_DIR/worker.sh"
 VALIDATOR="$SCRIPT_DIR/validate-power.php"
 PROFILE="$SCRIPT_DIR/start-profile.php"
+REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"
 POWER_ENABLE="$RUNTIME/power-enabled"
 ACTION="${1:-}"
 SERVER_ID="${2:-}"
+REVISION="${3:-}"
 
 source "$SCRIPT_DIR/history.sh"
 
@@ -19,7 +21,8 @@ case "$ACTION" in
         [[ $# -eq 1 ]] || exit 64
         ;;
     server_start)
-        [[ $# -eq 2 ]] || exit 64
+        [[ $# -eq 3 ]] || exit 64
+        [[ "$REVISION" =~ ^[a-f0-9]{64}$ ]] || exit 64
         [[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] ||
             exit 64
         ;;
@@ -32,6 +35,13 @@ install -d -m 700 "$RUNTIME"
 
 exec 9>"$RUNTIME/worker.lock"
 flock -n 9 || exit 75
+
+if [[ "$ACTION" == "server_start" ]]; then
+    [[ -r "$REVISION_VALIDATOR" ]] || exit 69
+
+    /usr/bin/php -d auto_prepend_file= \
+        "$REVISION_VALIDATOR" "$REVISION" || exit $?
+fi
 
 if [[ "$ACTION" != "status" ]]; then
     [[ -f "$POWER_ENABLE" ]] || exit 77

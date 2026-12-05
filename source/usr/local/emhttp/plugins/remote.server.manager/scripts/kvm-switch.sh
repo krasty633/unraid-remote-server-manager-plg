@@ -12,8 +12,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PORT="${1:-}"
 PORT_ID="${2:-}"
+REVISION="${3:-}"
+REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"
 
-[[ $# -eq 2 ]] || exit 64
+[[ $# -eq 3 ]] || exit 64
+[[ "$REVISION" =~ ^[a-f0-9]{64}$ ]] || exit 64
 [[ "$PORT" =~ ^(0|[1-9][0-9]{0,2})$ ]] || exit 64
 (( PORT <= 255 )) || exit 64
 [[ "$PORT_ID" =~ ^[1-9][0-9]*\.[1-9][0-9]*$ ]] || exit 64
@@ -28,6 +31,11 @@ flock -n 8 || exit 75
 
 exec 9>"$LOCK"
 flock -n 9 || exit 75
+
+[[ -r "$REVISION_VALIDATOR" ]] || exit 69
+
+/usr/bin/php -d auto_prepend_file= \
+    "$REVISION_VALIDATOR" "$REVISION" || exit $?
 
 if [[ -e "$RUNTIME/power-enabled" ]]; then
     echo "ERROR - Disable power management before switching" >&2

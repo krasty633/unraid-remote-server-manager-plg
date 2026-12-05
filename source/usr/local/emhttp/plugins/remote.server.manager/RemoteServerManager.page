@@ -4,13 +4,41 @@ Title="Remote Server Manager"
 ---
 
 <link rel="stylesheet" href="/plugins/remote.server.manager/assets/server-overview.css">
+<link rel="stylesheet" href="/plugins/remote.server.manager/assets/server-config.css">
 
 <div id="rsm-server-overview">
     <div class="rsm-overview-toolbar">
         <h2>Server Overview</h2>
         <span id="rsm-overview-status"></span>
         <button type="button" id="rsm-overview-refresh">Refresh</button>
+        <button type="button" id="rsm-config-open" disabled>
+            <i class="fa fa-cog"></i> Configure Servers
+        </button>
     </div>
+    <div id="rsm-config-panel" hidden>
+        <div class="rsm-config-toolbar">
+            <h3>Server Configuration</h3>
+            <span id="rsm-config-status" role="status"></span>
+        </div>
+
+        <div id="rsm-config-list"></div>
+
+        <div class="rsm-config-actions">
+            <button type="button" id="rsm-config-add" disabled>
+                <i class="fa fa-plus"></i> Add Server
+            </button>
+
+            <div class="rsm-config-save-actions">
+                <button type="button" id="rsm-config-cancel">
+                    Cancel
+                </button>
+                <button type="button" id="rsm-config-save" disabled>
+                    Save Configuration
+                </button>
+            </div>
+        </div>
+    </div>
+
     <div id="rsm-overview-grid"></div>
 </div>
 
@@ -57,7 +85,7 @@ Title="Remote Server Manager"
 
 <div class="rsm-operation-panel">
     <h3>Operation Status</h3>
-    <span class="rsm-version">Version 0.3.0-dev</span>
+    <span class="rsm-version">Version 0.4.0-dev</span>
 
     <table class="rsm-operation-table">
         <tr>
@@ -115,3 +143,4 @@ Title="Remote Server Manager"
 <script src="/plugins/remote.server.manager/assets/kvm-switch.js"></script>
 <script src="/plugins/remote.server.manager/assets/server-overview.js"></script>
 <script src="/plugins/remote.server.manager/assets/server-operations.js"></script>
+<script src="/plugins/remote.server.manager/assets/server-config.js"></script>

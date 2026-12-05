@@ -13,10 +13,11 @@
             );
     }
 
-    function serverCard(server) {
+    function serverCard(server, revision) {
         const card = $('<div>')
             .addClass('rsm-overview-card')
-            .attr('data-server-id', server.id);
+            .attr('data-server-id', server.id)
+            .attr('data-revision', revision);
 
         const header = $('<div>')
             .addClass('rsm-overview-header')
@@ -286,7 +287,20 @@
         });
     }
 
+    function configBusy() {
+        return Boolean(
+            window.rsmServerConfig &&
+            window.rsmServerConfig.isBusy()
+        );
+    }
+
     function refreshKvm() {
+        if (configBusy()) {
+            clearTimeout(kvmTimer);
+            kvmTimer = setTimeout(refreshKvm, 5000);
+            return;
+        }
+
         clearTimeout(kvmTimer);
 
         if (window.rsmKvmSwitch.isBusy() ||
@@ -326,6 +340,10 @@
     }
 
     function loadServers() {
+        if (configBusy()) {
+            return;
+        }
+
         if (registryLoading || window.rsmKvmSwitch.isBusy()) {
             return;
         }
@@ -358,13 +376,15 @@
             }
         }).done(function (response) {
             if (response.ok !== true ||
+                typeof response.revision !== 'string' ||
+                !/^[a-f0-9]{64}$/.test(response.revision) ||
                 !Array.isArray(response.servers)) {
                 status.text('Invalid server registry response');
                 return;
             }
 
             response.servers.forEach(function (server) {
-                grid.append(serverCard(server));
+                grid.append(serverCard(server, response.revision));
             });
 
             status.text(
@@ -386,7 +406,9 @@
 
     window.rsmServerOverview = {
         isBusy: function () {
-            return registryLoading || kvmRequest !== null;
+            return registryLoading ||
+                kvmRequest !== null ||
+                configBusy();
         }
     };
 

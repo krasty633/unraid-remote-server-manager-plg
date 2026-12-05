@@ -23,7 +23,10 @@ cat > "$TMP/scripts/kvm-switch.sh" <<'MOCK'
 
 set -euo pipefail
 
-printf '%s %s\n' "$1" "$2" \
+[[ $# -eq 3 ]] || exit 64
+[[ "$3" =~ ^[a-f0-9]{64}$ ]] || exit 64
+
+printf '%s %s %s\n' "$1" "$2" "$3" \
     > "$(dirname "$0")/invocation.log"
 
 RC="${MOCK_EXIT:-0}"
@@ -68,6 +71,14 @@ $_SERVER['REQUEST_METHOD'] = $argv[1] ?? 'POST';
 $_POST['action'] = 'server_kvm_switch';
 $_POST['server_id'] = $argv[2] ?? '';
 
+$revision = $argv[4] ?? 'missing';
+
+if ($revision === 'array') {
+    $_POST['revision'] = [];
+} elseif ($revision !== 'missing') {
+    $_POST['revision'] = $revision;
+}
+
 if (($argv[3] ?? 'validated') === 'validated') {
     function csrf_terminate(): never
     {
@@ -92,10 +103,18 @@ PASSED=0
 request() {
     rm -f "$TMP/scripts/invocation.log"
 
+    local REVISION
+
+    if [[ -f "$TMP/servers.json" ]]; then
+        REVISION=$(sha256sum "$TMP/servers.json" | awk '{print $1}')
+    else
+        REVISION=$(printf '%064d' 0)
+    fi
+
     php -d auto_prepend_file= \
         -d display_errors=stderr \
         -d error_reporting=-1 \
-        "$TMP/request.php" "$@" \
+        "$TMP/request.php" "$1" "${2:-}" "${3:-validated}" "${4-$REVISION}" \
         > "$TMP/response.json" \
         2> "$TMP/response.stderr"
 }
@@ -129,17 +148,17 @@ echo "=== KVM Switching API Regression Tests ==="
 request POST unraid1
 check "Local host KVM selection" 200 \
     '.ok == true and .active_port == 0 and .active_id == "1.1"'
-grep -qx '0 1.1' "$TMP/scripts/invocation.log"
+grep -qx "0 1.1 $(sha256sum "$TMP/servers.json" | awk '{print $1}')" "$TMP/scripts/invocation.log"
 
 request POST omv
 check "OMV KVM selection" 200 \
     '.ok == true and .active_port == 1 and .active_id == "1.2"'
-grep -qx '1 1.2' "$TMP/scripts/invocation.log"
+grep -qx "1 1.2 $(sha256sum "$TMP/servers.json" | awk '{print $1}')" "$TMP/scripts/invocation.log"
 
 request POST unraid2
 check "Unraid2 KVM selection" 200 \
     '.ok == true and .active_port == 2 and .active_id == "1.3"'
-grep -qx '2 1.3' "$TMP/scripts/invocation.log"
+grep -qx "2 1.3 $(sha256sum "$TMP/servers.json" | awk '{print $1}')" "$TMP/scripts/invocation.log"
 
 request GET unraid2
 check "GET rejected" 405 '.ok == false'
@@ -188,6 +207,34 @@ check "Malformed provider response" 502 '.ok == false'
 
 MOCK_MISMATCH=1 request POST unraid2
 check "Incorrect selected port" 502 '.ok == false'
+
+echo
+echo "=== Revision Safety Tests ==="
+
+request POST unraid2 validated missing
+check "Missing revision rejected" 400 '.ok == false'
+no_invocation
+
+request POST unraid2 validated invalid
+check "Invalid revision rejected" 400 '.ok == false'
+no_invocation
+
+request POST unraid2 validated ""
+check "Empty revision rejected" 400 '.ok == false'
+no_invocation
+
+request POST unraid2 validated array
+check "Array revision rejected" 400 '.ok == false'
+no_invocation
+
+STALE=$(printf '%064d' 0)
+
+request POST unraid2 validated "$STALE"
+check "Stale revision rejected before switching" 409 '.ok == false'
+no_invocation
+
+MOCK_EXIT=79 request POST unraid2
+check "Revision conflict during switching" 409 '.ok == false'
 
 rm "$TMP/servers.json"
 

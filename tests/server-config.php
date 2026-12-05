@@ -70,6 +70,92 @@ $config = [
 ];
 
 try {
+    $localIps = ['192.0.2.100'];
+
+    $local = $config['servers'][0];
+    $local['id'] = 'local-host';
+    $local['name'] = 'Local Host';
+    $local['management_ip'] = '192.0.2.100';
+    $local['webgui_url'] = 'https://192.0.2.100';
+    $local['local_host'] = true;
+    $local['power_management'] = false;
+    $local['kvm']['port'] = 1;
+    $local['kvm']['port_id'] = '1.2';
+
+    $protected = $config;
+    $protected['servers'][] = $local;
+
+    $proposed = $protected;
+    $proposed['servers'][1]['name'] = 'Renamed Local Host';
+
+    validateRegistryTransition(
+        $protected, $proposed, $localIps
+    );
+
+    check(true, 'Local Host rename allowed');
+
+    $cases = [
+        'Local Host removal rejected' => function ($c) {
+            array_pop($c['servers']);
+            return $c;
+        },
+        'Local Host ID change rejected' => function ($c) {
+            $c['servers'][1]['id'] = 'different-host';
+            return $c;
+        },
+        'Local Host port index change rejected' => function ($c) {
+            $c['servers'][1]['kvm']['port'] = 2;
+            return $c;
+        },
+        'Local Host port ID change rejected' => function ($c) {
+            $c['servers'][1]['kvm']['port_id'] = '1.3';
+            return $c;
+        },
+        'Local Host flag removal rejected' => function ($c) {
+            $c['servers'][1]['local_host'] = false;
+            return $c;
+        },
+        'Local Host foreign IP rejected' => function ($c) {
+            $c['servers'][1]['management_ip'] = '192.0.2.101';
+            return $c;
+        },
+        'Local IP power management rejected' => function ($c) {
+            $c['servers'][0]['management_ip'] = '192.0.2.100';
+            return $c;
+        },
+        'Local Host power management rejected' => function ($c) {
+            $c['servers'][1]['power_management'] = true;
+            return $c;
+        }
+    ];
+
+    foreach ($cases as $name => $modify) {
+        expectException(
+            fn() => validateRegistryTransition(
+                $protected,
+                $modify($protected),
+                $localIps
+            ),
+            RegistryBlocked::class,
+            $name
+        );
+    }
+
+    $proposed = $protected;
+    array_shift($proposed['servers']);
+
+    validateRegistryTransition(
+        $protected, $proposed, $localIps
+    );
+
+    check(true, 'Remote server removal allowed');
+
+    validateRegistryTransition(
+        $proposed, $protected, $localIps
+    );
+
+    check(true, 'Remote server addition allowed');
+
     $original = json_encode(
         $config,
         JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR

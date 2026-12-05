@@ -7,6 +7,15 @@ require_once __DIR__ . '/servers.php';
 function serverKvmSwitch(): never
 {
     $id = $_POST['server_id'] ?? null;
+    $revision = $_POST['revision'] ?? null;
+
+    if (!is_string($revision) ||
+        !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
+        respond([
+            'ok' => false,
+            'error' => 'Invalid configuration revision'
+        ], 400);
+    }
 
     if (!is_string($id) ||
         !preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/D', $id)) {
@@ -17,12 +26,20 @@ function serverKvmSwitch(): never
     }
 
     try {
-        $registry = loadServerRegistry();
+        $snapshot = loadServerRegistrySnapshot();
+        $registry = $snapshot['registry'];
     } catch (Throwable $e) {
         respond([
             'ok' => false,
             'error' => 'Server registry unavailable'
         ], 503);
+    }
+
+    if (!hash_equals($snapshot['revision'], $revision)) {
+        respond([
+            'ok' => false,
+            'error' => 'Configuration changed. Refresh server overview.'
+        ], 409);
     }
 
     if (!isset($registry[$id])) {
@@ -61,13 +78,15 @@ function serverKvmSwitch(): never
         '/usr/bin/timeout -k 15s 45s /bin/bash ' .
         escapeshellarg($script) . ' ' .
         escapeshellarg((string) $port) . ' ' .
-        escapeshellarg($portId) .
+        escapeshellarg($portId) . ' ' .
+        escapeshellarg($revision) .
         ' 2>/dev/null',
         $output,
         $exitCode
     );
 
     $errors = [
+        79 => [409, 'Configuration changed. Refresh server overview.'],
         75 => [409, 'KVM controller or worker busy'],
         76 => [409, 'Pending power operation detected'],
         77 => [403, 'Disable power management before switching'],

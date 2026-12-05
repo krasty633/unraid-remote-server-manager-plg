@@ -27,6 +27,13 @@
         }
 
         const serverId = $(this).attr('data-server-id');
+        const revision = $(this)
+            .closest('.rsm-overview-card')
+            .attr('data-revision');
+
+        if (!/^[a-f0-9]{64}$/.test(revision || '')) {
+            return;
+        }
 
         if (!serverId ||
             !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(serverId)) {
@@ -55,7 +62,8 @@
             timeout: 65000,
             data: {
                 action: 'server_kvm_switch',
-                server_id: serverId
+                server_id: serverId,
+                revision: revision
             }
         }).done(function (response) {
             try {
@@ -85,6 +93,11 @@
 
         }).fail(function (xhr) {
             tab.close();
+
+            if (xhr.status === 409) {
+                $('.rsm-overview-card')
+                    .removeAttr('data-revision');
+            }
 
             const message =
                 xhr.responseJSON?.error ||

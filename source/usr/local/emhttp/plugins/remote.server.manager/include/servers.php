@@ -158,7 +158,7 @@ function validateServerRegistry(array $config): array
     return $registry;
 }
 
-function loadServerRegistry(
+function loadServerRegistrySnapshot(
     string $path = RSM_SERVER_CONFIG
 ): array {
     if (!is_file($path) || !is_readable($path)) {
@@ -182,7 +182,16 @@ function loadServerRegistry(
         throw new RuntimeException('Invalid server configuration');
     }
 
-    return validateServerRegistry($config);
+    return [
+        'registry' => validateServerRegistry($config),
+        'revision' => hash('sha256', $content)
+    ];
+}
+
+function loadServerRegistry(
+    string $path = RSM_SERVER_CONFIG
+): array {
+    return loadServerRegistrySnapshot($path)['registry'];
 }
 
 function getServerProfile(array $registry, string $id): array

@@ -11,6 +11,27 @@ trap 'rm -rf -- "$TEST"' EXIT
 mkdir -p "$TEST/runtime" "$TEST/cache"
 cp -a "$SOURCE" "$TEST/include"
 
+# Simulate local IPv4 addresses in the isolated copy.
+cat > "$TEST/include/local-network.php" <<'PHP'
+<?php
+
+declare(strict_types=1);
+
+function getLocalIPv4Addresses(): array
+{
+    return ['192.0.2.100'];
+}
+PHP
+
+# Use the real root mountpoint as an available test mount.
+# No mount or unmount operations are performed.
+sed -i \
+    "s|const RSM_BOOT_MOUNT = '/boot';|const RSM_BOOT_MOUNT = '/';|" \
+    "$TEST/include/server-config-api.php"
+
+grep -Fq "const RSM_BOOT_MOUNT = '/';" \
+    "$TEST/include/server-config-api.php"
+
 # Isolate all relevant production paths.
 sed -i \
     -e "s|/run/remote-server-manager|$TEST/runtime|g" \
@@ -241,6 +262,27 @@ check "Pending storage unavailable" \
 
 mv "$TEST/cache.offline" "$TEST/cache"
 
+# Simulate unavailable Boot Storage using a non-mountpoint.
+mkdir "$TEST/boot"
+
+sed -i \
+    "s|const RSM_BOOT_MOUNT = '/';|const RSM_BOOT_MOUNT = '$TEST/boot';|" \
+    "$TEST/include/server-config-api.php"
+
+RESPONSE=$(request "$SAVE")
+
+check "Boot storage unavailable" "$RESPONSE" 409
+
+jq -e '.response.error == "Boot storage unavailable"' \
+    <<< "$RESPONSE" >/dev/null
+
+sed -i \
+    "s|const RSM_BOOT_MOUNT = '$TEST/boot';|const RSM_BOOT_MOUNT = '/';|" \
+    "$TEST/include/server-config-api.php"
+
+grep -Fq "const RSM_BOOT_MOUNT = '/';" \
+    "$TEST/include/server-config-api.php"
+
 echo
 echo "=== Rejected Save Integrity ==="
 
@@ -295,6 +337,94 @@ check "Read saved configuration" \
 jq -e \
     '.response.config.servers[0].id == "test-server"' \
     <<< "$RESPONSE" >/dev/null
+
+echo
+echo "=== Local Host HTTP Protection ==="
+
+REVISION=$(jq -er '.response.revision' <<< "$RESPONSE")
+
+LOCAL_CONFIG=$(jq -c '
+    .servers += [
+        (.servers[0] |
+            .id = "local-host" |
+            .name = "Local Host" |
+            .management_ip = "192.0.2.100" |
+            .webgui_url = "https://192.0.2.100" |
+            .local_host = true |
+            .power_management = false |
+            .kvm.port = 1 |
+            .kvm.port_id = "1.2"
+        )
+    ]
+' <<< "$CONFIG")
+
+makeSave() {
+    jq -nc \
+        --arg revision "$REVISION" \
+        --arg config "$1" \
+        '{action:"server_config_save",revision:$revision,config:$config}'
+}
+
+RESPONSE=$(request "$(makeSave "$LOCAL_CONFIG")")
+
+check "Local Host registration allowed" "$RESPONSE" 200
+
+REVISION=$(jq -er '.response.revision' <<< "$RESPONSE")
+
+RENAMED=$(jq -c \
+    '.servers[1].name = "Renamed Local Host"' \
+    <<< "$LOCAL_CONFIG")
+
+RESPONSE=$(request "$(makeSave "$RENAMED")")
+
+check "Local Host rename allowed" "$RESPONSE" 200
+
+REVISION=$(jq -er '.response.revision' <<< "$RESPONSE")
+
+REGISTRY_HASH=$(sha256sum "$TEST/servers.json")
+BACKUP_HASH=$(sha256sum "$TEST/servers.json.bak")
+
+INVALID=$(jq -c 'del(.servers[1])' <<< "$RENAMED")
+
+check "Local Host removal blocked by API" \
+    "$(request "$(makeSave "$INVALID")")" 409
+
+INVALID=$(jq -c '.servers[1].kvm.port = 2' <<< "$RENAMED")
+
+check "Local Host port change blocked by API" \
+    "$(request "$(makeSave "$INVALID")")" 409
+
+INVALID=$(jq -c '.servers[1].local_host = false' <<< "$RENAMED")
+
+check "Local Host flag removal blocked by API" \
+    "$(request "$(makeSave "$INVALID")")" 409
+
+INVALID=$(jq -c \
+    '.servers[1].management_ip = "192.0.2.101"' \
+    <<< "$RENAMED")
+
+check "Foreign Local Host IP blocked by API" \
+    "$(request "$(makeSave "$INVALID")")" 409
+
+INVALID=$(jq -c '
+    .servers[1].management_ip = "192.0.2.101" |
+    .servers[0].management_ip = "192.0.2.100"
+' <<< "$RENAMED")
+
+RESPONSE=$(request "$(makeSave "$INVALID")")
+
+check "Local IP power management blocked by API" \
+    "$RESPONSE" 409
+
+jq -e '.response.error ==
+    "Power management cannot target a local IP address"' \
+    <<< "$RESPONSE" >/dev/null
+
+[[ "$(sha256sum "$TEST/servers.json")" == "$REGISTRY_HASH" ]]
+[[ "$(sha256sum "$TEST/servers.json.bak")" == "$BACKUP_HASH" ]]
+
+echo "PASS - Protected registry and backup preserved"
+PASSED=$((PASSED + 1))
 
 echo
 echo "SUCCESS - $PASSED configuration safety tests passed"

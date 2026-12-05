@@ -10,6 +10,8 @@ TEST=$(mktemp -d /tmp/rsm-start-api.XXXXXX)
 trap 'rm -rf -- "$TEST"' EXIT
 
 export TEST
+REVISION="1111111111111111111111111111111111111111111111111111111111111111"
+export REVISION
 
 mkdir -p "$TEST/runtime"
 
@@ -33,9 +35,12 @@ set -euo pipefail
 
 printf '%s\n' "$@" > "$TEST/launcher-args"
 
-[[ $# -eq 2 ]] || exit 64
+[[ $# -eq 3 ]] || exit 64
+[[ "$3" =~ ^[a-f0-9]{64}$ ]] || exit 64
 [[ "$1" == "server_start" ]] || exit 64
 [[ "$2" == "test-server" ]] || exit 76
+
+[[ "$3" == "$REVISION" ]] || exit 79
 
 RC="${MOCK_EXIT:-0}"
 
@@ -83,7 +88,7 @@ assert_status() {
         <<< "$RESPONSE" >/dev/null
 }
 
-VALID='{"operation":"server_start","server_id":"test-server"}'
+VALID='{"operation":"server_start","server_id":"test-server","revision":"1111111111111111111111111111111111111111111111111111111111111111"}'
 
 RESPONSE=$(request "$VALID")
 assert_status 202
@@ -95,36 +100,36 @@ jq -e '
 
 echo "PASS 01 - Valid start request accepted"
 
-printf '%s\n' server_start test-server |
+printf '%s\n' server_start test-server "$REVISION" |
     cmp - "$TEST/launcher-args"
 
 echo "PASS 02 - Exact launcher arguments"
 
-RESPONSE=$(request '{"operation":"server_start"}')
+RESPONSE=$(request '{"operation":"server_start","revision":"1111111111111111111111111111111111111111111111111111111111111111"}')
 assert_status 400
 [[ ! -e "$TEST/launcher-args" ]]
 
 echo "PASS 03 - Missing server ID rejected"
 
-RESPONSE=$(request '{"operation":"server_start","server_id":"../invalid"}')
+RESPONSE=$(request '{"operation":"server_start","server_id":"../invalid","revision":"1111111111111111111111111111111111111111111111111111111111111111"}')
 assert_status 400
 [[ ! -e "$TEST/launcher-args" ]]
 
 echo "PASS 04 - Invalid server ID rejected"
 
-RESPONSE=$(request '{"operation":"server_start","server_id":["test-server"]}')
+RESPONSE=$(request '{"operation":"server_start","server_id":["test-server"],"revision":"1111111111111111111111111111111111111111111111111111111111111111"}')
 assert_status 400
 [[ ! -e "$TEST/launcher-args" ]]
 
 echo "PASS 05 - Array server ID rejected"
 
-RESPONSE=$(request '{"operation":"server_start","server_id":123}')
+RESPONSE=$(request '{"operation":"server_start","server_id":123,"revision":"1111111111111111111111111111111111111111111111111111111111111111"}')
 assert_status 400
 [[ ! -e "$TEST/launcher-args" ]]
 
 echo "PASS 06 - Numeric server ID rejected"
 
-RESPONSE=$(request '{"operation":"server_start","server_id":"unknown-server"}')
+RESPONSE=$(request '{"operation":"server_start","server_id":"unknown-server","revision":"1111111111111111111111111111111111111111111111111111111111111111"}')
 assert_status 409
 
 echo "PASS 07 - Unknown server rejected"
@@ -135,7 +140,7 @@ assert_status 400
 
 echo "PASS 08 - Invalid operation rejected"
 
-for MAPPING in 75:409 76:409 77:403 78:503 1:503; do
+for MAPPING in 75:409 76:409 77:403 78:503 79:409 69:503 1:503; do
     export MOCK_EXIT="${MAPPING%:*}"
 
     RESPONSE=$(request "$VALID")
@@ -147,4 +152,50 @@ done
 unset MOCK_EXIT
 
 echo
-echo "SUCCESS - All 13 server start API tests passed"
+echo "=== Revision Regression Tests ==="
+
+for MODE in missing invalid empty array numeric; do
+    case "$MODE" in
+        missing)
+            PAYLOAD=$(jq -c 'del(.revision)' <<< "$VALID")
+            ;;
+        invalid)
+            PAYLOAD=$(jq -c '.revision = "invalid"' <<< "$VALID")
+            ;;
+        empty)
+            PAYLOAD=$(jq -c '.revision = ""' <<< "$VALID")
+            ;;
+        array)
+            PAYLOAD=$(jq -c '.revision = []' <<< "$VALID")
+            ;;
+        numeric)
+            PAYLOAD=$(jq -c '.revision = 123' <<< "$VALID")
+            ;;
+    esac
+
+    RESPONSE=$(request "$PAYLOAD")
+
+    assert_status 400
+    [[ ! -e "$TEST/launcher-args" ]]
+
+    echo "PASS - $MODE revision rejected before launcher"
+done
+
+STALE=$(printf '%064d' 0)
+
+PAYLOAD=$(jq -c --arg revision "$STALE"     '.revision = $revision' <<< "$VALID")
+
+RESPONSE=$(request "$PAYLOAD")
+
+assert_status 409
+
+jq -e '
+    .response.ok == false and
+    .response.error ==
+        "Configuration changed. Refresh server overview."
+' <<< "$RESPONSE" >/dev/null
+
+echo "PASS - Stale revision rejected"
+
+echo
+echo "SUCCESS - All 21 server start API tests passed"

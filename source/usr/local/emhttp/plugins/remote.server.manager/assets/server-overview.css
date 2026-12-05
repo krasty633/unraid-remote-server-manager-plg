@@ -1,6 +1,11 @@
+#rsm-server-overview,
+.rsm-operation-panel {
+    max-width: 1600px;
+    box-sizing: border-box;
+}
+
 #rsm-server-overview {
     margin: 20px 0 24px;
-    max-width: 1600px;
 }
 
 .rsm-overview-toolbar {

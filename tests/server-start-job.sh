@@ -25,6 +25,34 @@ for SCRIPT in launcher worker history; do
         "$SOURCE/$SCRIPT.sh" > "$TEST/$SCRIPT.sh"
 done
 
+# Isolated registry and real revision validator.
+
+mkdir -p "$TEST/include"
+
+cp "$SOURCE/../include/servers.php" "$TEST/include/servers.php"
+
+sed -i \
+    "s|/boot/config/plugins/remote.server.manager/servers.json|$TEST/servers.json|g" \
+    "$TEST/include/servers.php"
+
+grep -Fq "$TEST/servers.json" "$TEST/include/servers.php"
+
+if grep -Fq '/boot/config/plugins/remote.server.manager/servers.json' \
+    "$TEST/include/servers.php"; then
+    exit 1
+fi
+
+sed "s|__DIR__ . '/../include/servers.php'|__DIR__ . '/include/servers.php'|" \
+    "$SOURCE/validate-revision.php" > "$TEST/validate-revision.php"
+
+printf '%s\n' '{"schema_version":1,"servers":[]}' > "$TEST/servers.json"
+
+REVISION=$(sha256sum "$TEST/servers.json" | awk '{print $1}')
+STALE=$(printf '%064d' 0)
+
+/usr/bin/php -d auto_prepend_file= \
+    "$TEST/validate-revision.php" "$REVISION"
+
 cat > "$TEST/start-profile.php" <<'PHP'
 <?php
 
@@ -114,7 +142,58 @@ expect_exit() {
     fi
 }
 
-JOB_ID=$(launch server_start test-server)
+echo "=== Revision Safety Tests ==="
+
+expect_exit 64 server_start test-server
+echo "PASS - Missing revision rejected"
+
+expect_exit 64 server_start test-server invalid
+echo "PASS - Invalid revision rejected"
+
+expect_exit 79 server_start test-server "$STALE"
+echo "PASS - Stale revision rejected"
+
+[[ ! -e "$STATE" ]]
+[[ ! -e "$HISTORY" ]]
+[[ ! -e "$TEST/worker-running" ]]
+[[ ! -e "$RUNTIME/operation.log" ]]
+
+echo "PASS - Rejected revision creates no job or history"
+
+(
+    exec 7>"$RUNTIME/worker.lock"
+    flock -n 7
+
+    expect_exit 75 server_start test-server "$STALE"
+)
+
+echo "PASS - Worker lock checked before revision"
+
+mv "$TEST/servers.json" "$TEST/servers.offline"
+
+expect_exit 69 server_start test-server "$REVISION"
+
+mv "$TEST/servers.offline" "$TEST/servers.json"
+
+echo "PASS - Missing registry rejected"
+
+cp "$TEST/servers.json" "$TEST/servers.valid"
+
+printf '%s\n' 'invalid JSON' > "$TEST/servers.json"
+
+expect_exit 69 server_start test-server "$REVISION"
+
+mv "$TEST/servers.valid" "$TEST/servers.json"
+
+echo "PASS - Corrupted registry rejected"
+
+[[ ! -e "$STATE" ]]
+[[ ! -e "$TEST/worker-running" ]]
+
+echo
+echo "=== Existing Job Regression Tests ==="
+
+JOB_ID=$(launch server_start test-server "$REVISION")
 
 [[ "$JOB_ID" =~ ^[a-f0-9-]{36}$ ]]
 echo "PASS 01 - Job reservation"
@@ -127,7 +206,7 @@ jq -e --arg id "$JOB_ID" '
 
 echo "PASS 02 - Server ID stored in job state"
 
-expect_exit 75 server_start test-server
+expect_exit 75 server_start test-server "$REVISION"
 echo "PASS 03 - Concurrent job rejected"
 
 wait_for_completion
@@ -154,6 +233,20 @@ jq -e --arg id "$JOB_ID" '
 echo "PASS 06 - Successful power history archival"
 
 cp "$HISTORY" "$TEST/history-before.json"
+cp "$STATE" "$TEST/state-before.json"
+cp "$RUNTIME/operation.log" "$TEST/log-before.txt"
+
+rm -f "$TEST/worker-running"
+
+expect_exit 79 server_start test-server "$STALE"
+
+cmp "$HISTORY" "$TEST/history-before.json"
+cmp "$STATE" "$TEST/state-before.json"
+cmp "$RUNTIME/operation.log" "$TEST/log-before.txt"
+
+[[ ! -e "$TEST/worker-running" ]]
+
+echo "PASS - Stale revision preserves existing job and history"
 
 launch status >/dev/null
 wait_for_completion
@@ -170,7 +263,7 @@ echo "PASS 07 - Legacy status preserves power history"
 
 export MOCK_START_FAIL=1
 
-FAILED_ID=$(launch server_start test-server)
+FAILED_ID=$(launch server_start test-server "$REVISION")
 wait_for_completion
 
 jq -e --arg id "$FAILED_ID" '
@@ -194,37 +287,37 @@ echo "PASS 09 - Failed power history archival"
 unset MOCK_START_FAIL
 
 rm "$RUNTIME/power-enabled"
-expect_exit 77 server_start test-server
+expect_exit 77 server_start test-server "$REVISION"
 touch "$RUNTIME/power-enabled"
 
 echo "PASS 10 - Safety switch enforced"
 
-expect_exit 76 server_start unknown-server
+expect_exit 76 server_start unknown-server "$REVISION"
 echo "PASS 11 - Unknown server rejected"
 
-expect_exit 64 server_start '../invalid'
+expect_exit 64 server_start '../invalid' "$REVISION"
 echo "PASS 12 - Invalid server ID rejected"
 
-expect_exit 64 server_start
+expect_exit 64 server_start "" "$REVISION"
 echo "PASS 13 - Missing server ID rejected"
 
 touch "$TEST/cache/server-start.pending"
-expect_exit 76 server_start test-server
+expect_exit 76 server_start test-server "$REVISION"
 rm "$TEST/cache/server-start.pending"
 
 echo "PASS 14 - Global pending protection"
 
 touch "$TEST/cache/unraid2-start.pending"
-expect_exit 76 server_start test-server
+expect_exit 76 server_start test-server "$REVISION"
 rm "$TEST/cache/unraid2-start.pending"
 
 echo "PASS 15 - Legacy start pending protection"
 
 touch "$TEST/cache/unraid2-stop.pending"
-expect_exit 76 server_start test-server
+expect_exit 76 server_start test-server "$REVISION"
 rm "$TEST/cache/unraid2-stop.pending"
 
 echo "PASS 16 - Legacy shutdown pending protection"
 
 echo
-echo "SUCCESS - All 16 asynchronous start job tests passed"
+echo "SUCCESS - All 24 asynchronous start job tests passed"

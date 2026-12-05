@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/server-api.php';
 require_once __DIR__ . '/jobs.php';
+require_once __DIR__ . '/local-network.php';
+
+const RSM_BOOT_MOUNT = '/boot';
 
 const RSM_MANAGEMENT_LOCK = '/var/lock/unraid2-control.lock';
 
@@ -94,6 +97,85 @@ function writeRegistryFile(
     }
 }
 
+function validateRegistryTransition(
+    array $current,
+    array $proposed,
+    array $localIps
+): void {
+    $localHost = null;
+
+    foreach ($current['servers'] as $server) {
+        if ($server['local_host']) {
+            $localHost = $server;
+            break;
+        }
+    }
+
+    $protectedHostFound = false;
+
+    foreach ($proposed['servers'] as $server) {
+        if ($server['power_management'] &&
+            in_array(
+                $server['management_ip'],
+                $localIps,
+                true
+            )) {
+            throw new RegistryBlocked(
+                'Power management cannot target a local IP address'
+            );
+        }
+
+        if ($server['local_host'] &&
+            !in_array(
+                $server['management_ip'],
+                $localIps,
+                true
+            )) {
+            throw new RegistryBlocked(
+                'Local Host must use a local IP address'
+            );
+        }
+
+        if ($localHost !== null &&
+            $server['id'] === $localHost['id']) {
+            if (!$server['local_host'] ||
+                $server['power_management'] ||
+                $server['kvm'] !== $localHost['kvm']) {
+                throw new RegistryBlocked(
+                    'Local Host configuration is protected'
+                );
+            }
+
+            $protectedHostFound = true;
+        }
+    }
+
+    if ($localHost !== null && !$protectedHostFound) {
+        throw new RegistryBlocked(
+            'Local Host cannot be removed'
+        );
+    }
+}
+
+function requireBootStorage(): void
+{
+    $output = [];
+    $exitCode = 0;
+
+    exec(
+        'mountpoint -q -- ' .
+        escapeshellarg(RSM_BOOT_MOUNT),
+        $output,
+        $exitCode
+    );
+
+    if ($exitCode !== 0) {
+        throw new RegistryBlocked(
+            'Boot storage unavailable'
+        );
+    }
+}
+
 function saveRegistryConfiguration(
     array $config,
     string $revision,
@@ -114,6 +196,12 @@ function saveRegistryConfiguration(
             'Registry changed. Reload configuration before saving.'
         );
     }
+
+    validateRegistryTransition(
+        $current['config'],
+        $normalized,
+        getLocalIPv4Addresses()
+    );
 
     if ($current['config'] === $normalized) {
         return [
@@ -188,6 +276,8 @@ function withRegistryLocks(callable $callback): array
                     'Unresolved power operation or storage unavailable'
                 );
             }
+
+            requireBootStorage();
 
             return $callback();
 

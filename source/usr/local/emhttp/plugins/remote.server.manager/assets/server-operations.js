@@ -94,6 +94,9 @@
 
             button.prop('disabled',
                 blocked ||
+                !/^[a-f0-9]{64}$/.test(
+                    card.attr('data-revision') || ''
+                ) ||
                 button.attr('data-eligible') !== 'true' ||
                 network !== 'UNREACHABLE' ||
                 Date.now() - networkAt > 45000 ||
@@ -105,6 +108,10 @@
         $('.rsm-kvm-button').each(function () {
             $(this).prop('disabled',
                 !canSwitchKvm() ||
+                !/^[a-f0-9]{64}$/.test(
+                    $(this).closest('.rsm-overview-card')
+                        .attr('data-revision') || ''
+                ) ||
                 $(this).attr('data-enabled') !== 'true'
             );
         });
@@ -244,6 +251,13 @@
 
         const serverId = $(this).attr('data-server-id');
         const serverName = $(this).attr('data-server-name');
+        const revision = $(this)
+            .closest('.rsm-overview-card')
+            .attr('data-revision');
+
+        if (!/^[a-f0-9]{64}$/.test(revision || '')) {
+            return;
+        }
 
         if (!serverId ||
             !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(serverId)) {
@@ -268,7 +282,8 @@
         request({
             action: 'job_start',
             operation: 'server_start',
-            server_id: serverId
+            server_id: serverId,
+            revision: revision
         }).done(function (data) {
             invalidateStatus();
 
@@ -279,6 +294,14 @@
             }
         }).fail(function (xhr) {
             invalidateStatus();
+
+            if (xhr.status === 409) {
+                $('.rsm-overview-card')
+                    .removeAttr('data-revision');
+
+                updateButtons();
+                $('#rsm-overview-refresh').trigger('click');
+            }
 
             window.alert(
                 xhr.responseJSON?.error ||
