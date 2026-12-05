@@ -70,7 +70,7 @@ Title="Remote Server Manager"
             <div>
                 <strong>Remote Server Manager</strong>
                 <div class="rsm-version">
-                    Version 0.1.0-dev
+                    Version 0.1.1-dev
                 </div>
             </div>
         </div>
@@ -86,11 +86,11 @@ Title="Remote Server Manager"
             </tr>
             <tr>
                 <td>Power State</td>
-                <td>Unknown</td>
+                <td id="rsm-power">Unknown</td>
             </tr>
             <tr>
                 <td>Network Status</td>
-                <td>Unknown</td>
+                <td id="rsm-network">Unknown</td>
             </tr>
             <tr>
                 <td>Power-on Provider</td>
@@ -113,7 +113,7 @@ Title="Remote Server Manager"
         <div class="rsm-actions">
             <input type="button" value="Start" disabled>
             <input type="button" value="Shutdown" disabled>
-            <input type="button" value="Refresh" disabled>
+            <input type="button" value="Refresh" id="rsm-refresh">
             <input type="button" value="WebGUI"
                 onclick="window.open('http://10.0.1.19',
                 '_blank', 'noopener,noreferrer')">
@@ -123,8 +123,110 @@ Title="Remote Server Manager"
 
     <div class="rsm-panel">
         <h3>Operation Log</h3>
-        <div class="rsm-log">Remote Server Manager initialized.
+        <div class="rsm-log" id="rsm-log">Remote Server Manager initialized.
 Backend integration pending.</div>
     </div>
 
 </div>
+
+<style>
+.rsm-online {
+    color: #45ad65;
+    font-weight: bold;
+}
+
+.rsm-offline {
+    color: #d9534f;
+    font-weight: bold;
+}
+
+.rsm-unknown {
+    color: #999999;
+}
+</style>
+
+<script>
+(function () {
+    "use strict";
+
+    const endpoint =
+        "/plugins/remote.server.manager/include/backend.php";
+
+    let refreshing = false;
+
+    function setStatus(selector, value, positive) {
+        $(selector)
+            .removeClass("rsm-online rsm-offline rsm-unknown")
+            .addClass(positive ? "rsm-online" : "rsm-offline")
+            .text(value);
+    }
+
+    function showError(message) {
+        $("#rsm-power, #rsm-network")
+            .removeClass("rsm-online rsm-offline")
+            .addClass("rsm-unknown")
+            .text("UNKNOWN");
+
+        $("#rsm-log").text(message);
+    }
+
+    function refreshStatus() {
+        if (refreshing) {
+            return;
+        }
+
+        refreshing = true;
+
+        $("#rsm-refresh").prop("disabled", true);
+        $("#rsm-log").text("Requesting server status...");
+
+        $.ajax({
+            url: endpoint,
+            method: "POST",
+            dataType: "json",
+            data: { action: "status" },
+            timeout: 60000
+        })
+        .done(function (data) {
+            if (!data.ok) {
+                showError(data.log || data.error || "Unknown error");
+                return;
+            }
+
+            setStatus(
+                "#rsm-power",
+                data.power.toUpperCase(),
+                data.power === "on"
+            );
+
+            setStatus(
+                "#rsm-network",
+                data.network,
+                data.network === "ONLINE"
+            );
+
+            $("#rsm-log").text(data.log);
+        })
+        .fail(function (xhr, status) {
+            const response = xhr.responseJSON || {};
+
+            showError(
+                response.log ||
+                response.error ||
+                "Request failed: " + status +
+                " (HTTP " + xhr.status + ")"
+            );
+        })
+        .always(function () {
+            refreshing = false;
+            $("#rsm-refresh").prop("disabled", false);
+        });
+    }
+
+    $(function () {
+        $("#rsm-refresh").on("click", refreshStatus);
+        refreshStatus();
+    });
+
+})();
+</script>
