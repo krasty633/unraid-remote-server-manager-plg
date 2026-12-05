@@ -52,12 +52,26 @@
         return submitting || active;
     }
 
+    function hasFreshStatus() {
+        return statusObservedAt > 0 &&
+            Date.now() - statusObservedAt <= 10000;
+    }
+
+    function canSwitchKvm() {
+        return !isBusy() &&
+            hasFreshStatus() &&
+            !powerEnabled &&
+            !powerPending &&
+            !window.rsmKvmSwitch.isBusy() &&
+            !window.rsmServerOverview.isBusy();
+    }
+
     function updateButtons() {
         const blocked =
             isBusy() ||
             !powerEnabled ||
             powerPending ||
-            Date.now() - statusObservedAt > 10000 ||
+            !hasFreshStatus() ||
             window.rsmKvmSwitch.isBusy() ||
             window.rsmServerOverview.isBusy();
 
@@ -90,10 +104,7 @@
 
         $('.rsm-kvm-button').each(function () {
             $(this).prop('disabled',
-                isBusy() ||
-                powerEnabled ||
-                powerPending ||
-                window.rsmKvmSwitch.isBusy() ||
+                !canSwitchKvm() ||
                 $(this).attr('data-enabled') !== 'true'
             );
         });
@@ -114,7 +125,12 @@
         );
 
         $('#rsm-pending').text(
-            powerPending ? 'BLOCKED' : 'None'
+            powerPending
+                ? (active && job.action === 'server_start' &&
+                    job.status === 'running'
+                    ? 'IN PROGRESS'
+                    : 'BLOCKED')
+                : 'None'
         );
 
         $('#rsm-operation').text(
@@ -179,7 +195,8 @@
     }
 
     function pollJob() {
-        if (requesting || submitting) {
+        if (requesting || submitting ||
+            window.rsmKvmSwitch.isBusy()) {
             return;
         }
 
@@ -216,7 +233,12 @@
     $(document).on('click', '.rsm-start-button', function () {
         updateButtons();
 
-        if (this.disabled || requesting || submitting) {
+        if (this.disabled || submitting) {
+            return;
+        }
+
+        if (requesting) {
+            window.alert('Status refresh in progress. Please retry.');
             return;
         }
 
@@ -234,7 +256,7 @@
 
         updateButtons();
 
-        if (this.disabled) {
+        if (this.disabled || requesting) {
             return;
         }
 
@@ -270,6 +292,11 @@
 
     window.rsmOperations = {
         isBusy: isBusy,
+        canSwitchKvm: canSwitchKvm,
+        refreshStatus: function () {
+            invalidateStatus();
+            pollJob();
+        },
         updateButtons: updateButtons
     };
 

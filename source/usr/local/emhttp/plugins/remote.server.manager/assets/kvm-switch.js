@@ -11,12 +11,7 @@
         $("#rsm-overview-refresh").prop("disabled", busy);
 
 
-        $('.rsm-kvm-button').each(function () {
-            $(this).prop(
-                'disabled',
-                busy || $(this).attr('data-enabled') !== 'true'
-            );
-        });
+        window.rsmOperations.updateButtons();
     }
 
     function showStatus(message) {
@@ -24,12 +19,10 @@
     }
 
     $(document).on('click', '.rsm-kvm-button', function () {
-        if (switching || this.disabled) {
-            return;
-        }
+        window.rsmOperations.updateButtons();
 
-        if (window.rsmServerOverview.isBusy()) {
-            window.alert("Status refresh in progress. Please retry.");
+        if (switching || this.disabled ||
+            !window.rsmOperations.canSwitchKvm()) {
             return;
         }
 
@@ -100,7 +93,9 @@
             window.alert(message);
 
         }).always(function () {
+            window.rsmOperations.refreshStatus();
             setBusy(false);
+            window.rsmOperations.refreshStatus();
             $('#rsm-overview-refresh').trigger('click');
         });
     });

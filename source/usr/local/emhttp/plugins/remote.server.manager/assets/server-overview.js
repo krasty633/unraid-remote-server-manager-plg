@@ -69,7 +69,7 @@
 
             $('<button>')
                 .attr('type', 'button')
-                .prop('disabled', !server.enabled || window.rsmKvmSwitch.isBusy())
+                .prop('disabled', true)
                 .addClass('rsm-kvm-button')
                 .attr('data-server-id', server.id)
                 .attr('data-enabled', String(server.enabled))
