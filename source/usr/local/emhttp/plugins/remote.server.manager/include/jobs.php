@@ -131,6 +131,13 @@ function startJob(): never
         ], 409);
     }
 
+    if ($exitCode === 77) {
+        respond([
+            'ok' => false,
+            'error' => 'Power operations are disabled by the safety switch.'
+        ], 403);
+    }
+
     if ($exitCode !== 0) {
         respond([
             'ok' => false,

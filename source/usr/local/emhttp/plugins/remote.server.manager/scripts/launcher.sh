@@ -6,6 +6,7 @@ umask 077
 RUNTIME="/run/remote-server-manager"
 WORKER="/usr/local/emhttp/plugins/remote.server.manager/scripts/worker.sh"
 VALIDATOR="/usr/local/emhttp/plugins/remote.server.manager/scripts/validate-power.php"
+POWER_ENABLE="/run/remote-server-manager/power-enabled"
 ACTION="${1:-}"
 
 case "$ACTION" in
@@ -20,6 +21,7 @@ flock -n 9 || exit 75
 
 # Validate power preconditions under the exclusive worker lock.
 if [[ "$ACTION" != "status" ]]; then
+    [[ -f "$POWER_ENABLE" ]] || exit 77
     [[ -r "$VALIDATOR" ]] || exit 69
     /usr/bin/php "$VALIDATOR" "$ACTION" || exit 76
 fi
