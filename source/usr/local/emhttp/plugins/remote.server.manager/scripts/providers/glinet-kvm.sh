@@ -7,6 +7,8 @@ KVM_AUTH_FILE=""
 
 KVM_CURL=(
     curl
+    -q
+    --retry 0
     --silent
     --show-error
     --fail

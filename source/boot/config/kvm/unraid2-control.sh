@@ -177,6 +177,9 @@ show_status() {
 }
 
 start_server() {
+    [[ ! -e "$BASE/server-start.pending" ]] ||
+        die "Unresolved server start operation"
+
     get_state || die "Unable to determine ATX state"
 
     [[ "$ENABLED" == "true" ]] ||
@@ -247,6 +250,9 @@ start_server() {
 }
 
 stop_server() {
+    [[ ! -e "$BASE/server-start.pending" ]] ||
+        die "Unresolved server start operation"
+
     get_state || die "Unable to determine ATX state"
 
     [[ "$ENABLED" == "true" ]] ||

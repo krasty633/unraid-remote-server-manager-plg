@@ -258,4 +258,29 @@ reset_mock
 echo "PASS 17 - Concurrent KVM operation rejected"
 
 echo
-echo "SUCCESS - All 17 server start worker tests passed"
+
+reset_mock
+(
+    exec 9>"$TEST/runtime/worker.lock"
+    flock -n 9
+
+    run_worker
+    assert_clicks 1
+    [[ ! -e "$PENDING" ]]
+)
+echo "PASS 18 - Inherited worker lock accepted"
+
+reset_mock
+(
+    exec 7>"$TEST/runtime/worker.lock"
+    flock -n 7
+
+    exec 9>"$TEST/unrelated.lock"
+
+    expect_failure
+    assert_clicks 0
+)
+echo "PASS 19 - Unrelated descriptor cannot bypass worker lock"
+
+echo
+echo "SUCCESS - All 19 server start worker tests passed"

@@ -34,6 +34,11 @@ if [[ -e "$RUNTIME/power-enabled" ]]; then
     exit 77
 fi
 
+if [[ -e "$BASE/server-start.pending" ]]; then
+    echo "ERROR - Unresolved server start operation" >&2
+    exit 76
+fi
+
 if [[ -e "$BASE/unraid2-start.pending" ||
       -e "$BASE/unraid2-stop.pending" ]]; then
     echo "ERROR - Pending power operation detected" >&2

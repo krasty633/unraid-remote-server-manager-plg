@@ -46,8 +46,15 @@ mountpoint -q /mnt/cache ||
 
 install -d -m 700 "$RUNTIME"
 
-exec 8>"$RUNTIME/worker.lock"
-flock -n 8 || exit 75
+# Reuse the inherited worker lock when launched asynchronously.
+if [[ -e "/proc/$$/fd/9" ]] &&
+   [[ "/proc/$$/fd/9" -ef "$RUNTIME/worker.lock" ]]; then
+    exec 8>&9
+    flock -n 8 || exit 75
+else
+    exec 8>"$RUNTIME/worker.lock"
+    flock -n 8 || exit 75
+fi
 
 exec 9>"$LOCK"
 flock -n 9 || exit 75
