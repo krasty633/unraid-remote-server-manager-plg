@@ -32,8 +32,15 @@ require_once __DIR__ . "/server-api.php";
 require_once __DIR__ . "/network.php";
 require_once __DIR__ . "/kvm-api.php";
 require_once __DIR__ . "/kvm-switch-api.php";
+require_once __DIR__ . "/server-config-api.php";
 
 switch ($_POST["action"] ?? "") {
+    case "server_config_get":
+        serverConfigGet();
+        break;
+    case "server_config_save":
+        serverConfigSave();
+        break;
     case "server_kvm_switch":
         serverKvmSwitch();
         break;
