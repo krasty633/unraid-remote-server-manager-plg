@@ -14,700 +14,104 @@ Title="Remote Server Manager"
     <div id="rsm-overview-grid"></div>
 </div>
 
-<script src="/plugins/remote.server.manager/assets/kvm-switch.js"></script>
-<script src="/plugins/remote.server.manager/assets/server-overview.js"></script>
-
 <style>
-.rsm-container {
-    max-width: 900px;
+.rsm-operation-panel {
+    border: 1px solid #80808055;
+    border-radius: 6px;
+    padding: 20px;
     margin: 20px 0;
 }
 
-.rsm-panel {
-    border: 1px solid #80808055;
-    border-radius: 6px;
-    padding: 24px;
-    margin-bottom: 20px;
+.rsm-operation-table {
+    width: 100%;
+    border-collapse: collapse;
 }
 
-.rsm-header {
-    display: flex;
-    align-items: center;
-    gap: 15px;
-    margin-bottom: 20px;
+.rsm-operation-table td {
+    padding: 10px;
+    border-bottom: 1px solid #80808033;
 }
 
-.rsm-header .fa {
-    font-size: 32px;
-    color: #ff8c2f;
+.rsm-operation-table td:first-child {
+    width: 40%;
+    font-weight: bold;
+}
+
+.rsm-operation-log {
+    font-family: monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+    max-height: 400px;
+    min-height: 80px;
+    padding: 15px;
+    border-radius: 4px;
+    background: #80808015;
 }
 
 .rsm-version {
     font-size: 12px;
     opacity: 0.65;
 }
-
-.rsm-table {
-    width: 100%;
-    border-collapse: collapse;
-}
-
-.rsm-table td {
-    padding: 12px;
-    border-bottom: 1px solid #80808033;
-}
-
-.rsm-table td:first-child {
-    width: 40%;
-    font-weight: bold;
-}
-
-.rsm-actions {
-    margin-top: 20px;
-}
-
-.rsm-log {
-    font-family: monospace;
-    white-space: pre-wrap;
-    background: #80808015;
-    padding: 15px;
-    border-radius: 4px;
-    min-height: 100px;
-}
 </style>
 
-<div class="rsm-container">
+<div class="rsm-operation-panel">
+    <h3>Operation Status</h3>
+    <span class="rsm-version">Version 0.3.0-dev</span>
 
-    <div class="rsm-panel">
+    <table class="rsm-operation-table">
+        <tr>
+            <td>Safety Switch</td>
+            <td id="rsm-power-enabled">Unknown</td>
+        </tr>
+        <tr>
+            <td>Pending Operation</td>
+            <td id="rsm-pending">Unknown</td>
+        </tr>
+        <tr>
+            <td>Current Operation</td>
+            <td id="rsm-operation">Checking</td>
+        </tr>
+        <tr>
+            <td>Job Result</td>
+            <td id="rsm-result">--</td>
+        </tr>
+        <tr>
+            <td>Duration</td>
+            <td id="rsm-elapsed">--</td>
+        </tr>
+    </table>
 
-        <div class="rsm-header">
-            <i class="fa fa-server"></i>
-            <div>
-                <strong>Remote Server Manager</strong>
-                <div class="rsm-version">
-                    Version 0.1.4-dev
-                </div>
-            </div>
-        </div>
-
-        <table class="rsm-table">
-            <tr>
-                <td>Server Name</td>
-                <td>Unraid2</td>
-            </tr>
-            <tr>
-                <td>Server Address</td>
-                <td>10.0.1.19</td>
-            </tr>
-            <tr>
-                <td>Power State</td>
-                <td id="rsm-power">Unknown</td>
-            </tr>
-            <tr>
-                <td>Network Status</td>
-                <td id="rsm-network">Unknown</td>
-            </tr>
-            <tr>
-                <td>Operation</td>
-                <td id="rsm-operation">IDLE</td>
-            </tr>
-            <tr>
-                <td>Current Job Result</td>
-                <td id="rsm-result">Unknown</td>
-            </tr>
-            <tr>
-                <td>Current Job Duration</td>
-                <td id="rsm-elapsed">--</td>
-            </tr>
-            <tr>
-                <td>Last Power Operation</td>
-                <td id="rsm-last-power-action">--</td>
-            </tr>
-            <tr>
-                <td>Last Power Result</td>
-                <td id="rsm-last-power-result">--</td>
-            </tr>
-            <tr>
-                <td>Last Power Duration</td>
-                <td id="rsm-last-power-duration">--</td>
-            </tr>
-            <tr>
-                <td>Power-on Provider</td>
-                <td>GL.iNet KVM</td>
-            </tr>
-            <tr>
-                <td>Shutdown Provider</td>
-                <td>Restricted SSH</td>
-            </tr>
-            <tr>
-                <td>Boot Timeout</td>
-                <td>300 seconds</td>
-            </tr>
-            <tr>
-                <td>Shutdown Timeout</td>
-                <td>300 seconds</td>
-            </tr>
-            <tr>
-                <td>Status Age</td>
-                <td id="rsm-status-age">Unknown</td>
-            </tr>
-            <tr>
-                <td>Safety Switch</td>
-                <td id="rsm-power-enabled">Unknown</td>
-            </tr>
-            <tr>
-                <td>Safety Status</td>
-                <td id="rsm-safety">Checking</td>
-            </tr>
-        </table>
-
-        <div class="rsm-actions">
-            <input type="button" value="Start" id="rsm-start" disabled>
-            <input type="button" value="Shutdown" id="rsm-stop" disabled>
-            <input type="button" value="Refresh" id="rsm-refresh">
-            <input type="button" value="WebGUI"
-                onclick="window.open('http://10.0.1.19',
-                '_blank', 'noopener,noreferrer')">
-        </div>
-
-    </div>
-
-    <div class="rsm-panel">
-        <h3>Operation Log <span id="rsm-live"></span></h3>
-        <div class="rsm-log" id="rsm-log">Remote Server Manager initialized.
-Backend integration pending.</div>
-    </div>
-
-    <div class="rsm-panel">
-        <h3>Last Power Operation Log</h3>
-        <div class="rsm-log" id="rsm-power-log">No power operation recorded.</div>
-    </div>
-
+    <h3>Operation Log</h3>
+    <div class="rsm-operation-log" id="rsm-log">Initializing...</div>
 </div>
 
-<style>
-.rsm-online {
-    color: #45ad65;
-    font-weight: bold;
-}
-
-.rsm-offline {
-    color: #d9534f;
-    font-weight: bold;
-}
-
-.rsm-unknown {
-    color: #999999;
-}
-</style>
-
-<style>
-.rsm-warning {
-    color: #e8a23b;
-    font-weight: bold;
-}
-
-#rsm-live {
-    font-size: 11px;
-    color: #45ad65;
-    margin-left: 10px;
-}
-
-.rsm-log {
-    max-height: 400px;
-    overflow-y: auto;
-    overflow-wrap: anywhere;
-}
-</style>
-
-<script>
-(function () {
-    "use strict";
-
-    const endpoint =
-        "/plugins/remote.server.manager/include/backend.php";
-
-    const pollInterval = 2000;
-    const refreshInterval = 30;
-
-    let requesting = false;
-    let timer = null;
-    let active = false;
-    let serverStatus = null;
-    let powerEnabled = false;
-    let lastRefreshAttempt = 0;
-    let lastPowerJobId = null;
-
-    function request(data) {
-        return $.ajax({
-            url: endpoint,
-            method: "POST",
-            dataType: "json",
-            data: data,
-            timeout: 15000
-        });
-    }
-
-    function setField(selector, value, cssClass) {
-        $(selector)
-            .removeClass(
-                "rsm-online rsm-offline " +
-                "rsm-unknown rsm-warning"
-            )
-            .addClass(cssClass || "")
-            .text(value);
-    }
-
-    function setLog(selector, log) {
-        const element = $(selector);
-
-        if (element.text() !== log) {
-            element.text(log);
-            element.scrollTop(
-                element.prop("scrollHeight")
-            );
-        }
-    }
-
-    function formatElapsed(seconds) {
-        seconds = Math.max(0, Math.floor(seconds));
-
-        return [
-            Math.floor(seconds / 3600),
-            Math.floor((seconds % 3600) / 60),
-            seconds % 60
-        ].map(value =>
-            String(value).padStart(2, "0")
-        ).join(":");
-    }
-
-    function disablePower() {
-        $("#rsm-start, #rsm-stop")
-            .prop("disabled", true);
-    }
-
-    function updateButtons() {
-        const blocked =
-            requesting ||
-            active ||
-            !powerEnabled ||
-            !serverStatus ||
-            serverStatus.fresh !== true;
-
-        $("#rsm-start").prop(
-            "disabled",
-            blocked || serverStatus?.can_start !== true
-        );
-
-        $("#rsm-stop").prop(
-            "disabled",
-            blocked || serverStatus?.can_stop !== true
-        );
-
-        $("#rsm-refresh").prop(
-            "disabled",
-            requesting || active
-        );
-    }
-
-    function renderServerStatus(status) {
-        serverStatus = status || null;
-
-        if (!serverStatus) {
-            setField("#rsm-power", "UNKNOWN", "rsm-unknown");
-            setField("#rsm-network", "UNKNOWN", "rsm-unknown");
-            setField("#rsm-status-age", "--");
-            setField("#rsm-safety", "NOT VERIFIED", "rsm-warning");
-            disablePower();
-            return;
-        }
-
-        setField(
-            "#rsm-power",
-            status.power.toUpperCase(),
-            status.power === "on"
-                ? "rsm-online" : "rsm-offline"
-        );
-
-        setField(
-            "#rsm-network",
-            status.network,
-            status.network === "ONLINE"
-                ? "rsm-online" : "rsm-offline"
-        );
-
-        setField(
-            "#rsm-status-age",
-            status.age_seconds + " seconds",
-            status.fresh ? "" : "rsm-warning"
-        );
-
-        let safety = "READY";
-        let css = "rsm-online";
-
-        if (status.start_pending || status.stop_pending) {
-            safety = "PENDING OPERATION";
-            css = "rsm-warning";
-        } else if (!status.fresh) {
-            safety = "STATUS EXPIRED";
-            css = "rsm-warning";
-        } else if (!status.atx_enabled) {
-            safety = "ATX UNAVAILABLE";
-            css = "rsm-warning";
-        } else if (status.atx_busy) {
-            safety = "ATX BUSY";
-            css = "rsm-warning";
-        } else if (!status.can_start && !status.can_stop) {
-            safety = "INCONSISTENT STATE";
-            css = "rsm-warning";
-        }
-
-        if (safety === "READY" && !powerEnabled) {
-            safety = "POWER DISABLED";
-            css = "rsm-warning";
-        }
-
-        setField("#rsm-safety", safety, css);
-    }
-
-    function showError(message) {
-        serverStatus = null;
-        powerEnabled = false;
-
-        setField(
-            "#rsm-power-enabled",
-            "UNKNOWN",
-            "rsm-unknown"
-        );
-
-        renderServerStatus(null);
-
-        setField("#rsm-operation", "ERROR", "rsm-offline");
-        setField("#rsm-result", "ERROR", "rsm-offline");
-
-        $("#rsm-live").text("");
-
-        setLog("#rsm-log", message);
-
-        disablePower();
-    }
-
-    function renderPowerHistory(history) {
-        const job = history?.job;
-
-        if (!job ||
-            !["start", "stop"].includes(job.action)) {
-
-            setField("#rsm-last-power-action", "--");
-            setField("#rsm-last-power-result", "--");
-            setField("#rsm-last-power-duration", "--");
-
-            setLog(
-                "#rsm-power-log",
-                "No power operation recorded."
-            );
-
-            return;
-        }
-
-        setField(
-            "#rsm-last-power-action",
-            job.action === "start" ? "START" : "SHUTDOWN"
-        );
-
-        const results = {
-            completed: ["SUCCESS", "rsm-online"],
-            failed: ["FAILED", "rsm-offline"],
-            interrupted: ["INTERRUPTED", "rsm-warning"]
-        };
-
-        const result = results[job.status] ||
-            ["UNKNOWN", "rsm-unknown"];
-
-        setField(
-            "#rsm-last-power-result",
-            result[0],
-            result[1]
-        );
-
-        const duration = history.duration_seconds;
-
-        setField(
-            "#rsm-last-power-duration",
-            Number.isFinite(duration) && duration >= 0
-                ? formatElapsed(duration)
-                : "--"
-        );
-
-        setLog(
-            "#rsm-power-log",
-            typeof history.log === "string"
-                ? history.log
-                : "Log unavailable."
-        );
-    }
-
-    function renderJob(data) {
-        const job = data.job || {};
-        const state = job.status || "unknown";
-
-        active = data.active === true;
-        powerEnabled = data.power_enabled === true;
-
-        setField(
-            "#rsm-power-enabled",
-            powerEnabled ? "ENABLED" : "DISABLED",
-            powerEnabled ? "rsm-online" : "rsm-warning"
-        );
-
-        renderPowerHistory(data.last_power);
-
-        $("#rsm-live").text(active ? "LIVE" : "");
-
-        renderServerStatus(
-            active ? null : data.server_status
-        );
-
-        if (job.started) {
-            const end = job.finished ||
-                data.timestamp ||
-                Math.floor(Date.now() / 1000);
-
-            $("#rsm-elapsed").text(
-                formatElapsed(end - job.started)
-            );
-        } else {
-            $("#rsm-elapsed").text("--");
-        }
-
-        if (typeof data.log === "string") {
-            setLog("#rsm-log", data.log);
-
-        }
-
-        if (active) {
-            let operation = "RUNNING";
-
-            if (job.action === "start") {
-                operation = "STARTING";
-            } else if (job.action === "stop") {
-                operation = "SHUTTING DOWN";
-            } else if (job.action === "status") {
-                operation = "CHECKING STATUS";
-            }
-
-            setField(
-                "#rsm-operation",
-                operation,
-                "rsm-warning"
-            );
-
-            setField(
-                "#rsm-result",
-                "IN PROGRESS",
-                "rsm-warning"
-            );
-
-            return;
-        }
-
-        switch (state) {
-            case "completed":
-                setField("#rsm-operation", "IDLE");
-                setField("#rsm-result", "SUCCESS", "rsm-online");
-                break;
-
-            case "failed":
-            case "interrupted":
-                setField("#rsm-operation", "IDLE");
-                setField(
-                    "#rsm-result",
-                    state.toUpperCase(),
-                    "rsm-offline"
-                );
-                break;
-
-            case "idle":
-                setField("#rsm-operation", "IDLE");
-                setField("#rsm-result", "UNKNOWN", "rsm-unknown");
-                break;
-
-            default:
-                showError("Unknown job state");
-        }
-    }
-
-    function schedulePoll() {
-        clearTimeout(timer);
-        timer = setTimeout(pollJob, pollInterval);
-    }
-
-    async function pollJob() {
-        if (requesting) {
-            schedulePoll();
-            return;
-        }
-
-        requesting = true;
-        updateButtons();
-
-        let refreshRequired = false;
-
-        try {
-            const data = await request({
-                action: "job_status"
-            });
-
-            if (!data.ok) {
-                throw new Error(
-                    data.error || "Job status failed"
-                );
-            }
-
-            renderJob(data);
-
-            const job = data.job || {};
-            const now = Math.floor(Date.now() / 1000);
-
-            if (!active) {
-                const powerJob =
-                    job.action === "start" ||
-                    job.action === "stop";
-
-                if (powerJob && job.id !== lastPowerJobId) {
-                    lastPowerJobId = job.id;
-                    refreshRequired = true;
-                } else if (
-                    now - lastRefreshAttempt >= refreshInterval &&
-                    (
-                        !serverStatus ||
-                        serverStatus.age_seconds >= refreshInterval
-                    )
-                ) {
-                    refreshRequired = true;
-                }
-            }
-
-        } catch (error) {
-            showError(
-                error.responseJSON?.error ||
-                error.message ||
-                "Job polling failed"
-            );
-        } finally {
-            requesting = false;
-            updateButtons();
-
-            if (refreshRequired) {
-                submitJob("status");
-            } else {
-                schedulePoll();
-            }
-        }
-    }
-
-    async function submitJob(operation) {
-        if (requesting || active) {
-            return;
-        }
-
-        if (operation !== "status" && !powerEnabled) {
-            return;
-        }
-
-        if (
-            operation === "start" &&
-            serverStatus?.can_start !== true
-        ) {
-            return;
-        }
-
-        if (
-            operation === "stop" &&
-            serverStatus?.can_stop !== true
-        ) {
-            return;
-        }
-
-        clearTimeout(timer);
-        requesting = true;
-        serverStatus = null;
-
-        if (operation === "status") {
-            lastRefreshAttempt =
-                Math.floor(Date.now() / 1000);
-        }
-
-        updateButtons();
-
-        setField(
-            "#rsm-operation",
-            "REQUESTING",
-            "rsm-warning"
-        );
-
-        try {
-            const reservation = await request({
-                action: "job_start",
-                operation: operation
-            });
-
-            if (!reservation.ok) {
-                throw new Error(
-                    reservation.error ||
-                    "Job reservation failed"
-                );
-            }
-
-        } catch (error) {
-            const message =
-                error.responseJSON?.error ||
-                error.message ||
-                "Job reservation failed";
-
-            showError(message);
-
-            if (operation !== "status") {
-                window.alert(message);
-            }
-        } finally {
-            requesting = false;
-            pollJob();
-        }
-    }
-
-    $(function () {
-        disablePower();
-
-        $("#rsm-refresh").on("click", function () {
-            submitJob("status");
-        });
-
-        $("#rsm-start").on("click", function () {
-            submitJob("start");
-        });
-
-        $("#rsm-stop").on("click", function () {
-            if (
-                requesting ||
-                active ||
-                !powerEnabled ||
-                serverStatus?.can_stop !== true
-            ) {
-                return;
-            }
-
-            if (window.confirm(
-                "Shut down Unraid2?\n\n" +
-                "All running services and virtual machines " +
-                "will be stopped."
-            )) {
-                submitJob("stop");
-            }
-        });
-
-        pollJob();
-    });
-
-})();
-</script>
+<div class="rsm-operation-panel">
+    <h3>Last Power Operation</h3>
+
+    <table class="rsm-operation-table">
+        <tr>
+            <td>Server</td>
+            <td id="rsm-last-server">--</td>
+        </tr>
+        <tr>
+            <td>Action</td>
+            <td id="rsm-last-action">--</td>
+        </tr>
+        <tr>
+            <td>Result</td>
+            <td id="rsm-last-result">--</td>
+        </tr>
+        <tr>
+            <td>Duration</td>
+            <td id="rsm-last-duration">--</td>
+        </tr>
+    </table>
+
+    <h3>Last Power Operation Log</h3>
+    <div class="rsm-operation-log" id="rsm-power-log">No power operation recorded.</div>
+</div>
+
+<script src="/plugins/remote.server.manager/assets/kvm-switch.js"></script>
+<script src="/plugins/remote.server.manager/assets/server-overview.js"></script>
+<script src="/plugins/remote.server.manager/assets/server-operations.js"></script>

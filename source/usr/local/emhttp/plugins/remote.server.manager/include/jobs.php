@@ -92,6 +92,8 @@ function jobStatus(): never
     $lastPower = readPowerHistory();
     $powerEnabled = is_file(RSM_RUNTIME . "/power-enabled");
 
+    $powerPending = hasPendingPowerOperation();
+
     if ($available) {
         flock($lock, LOCK_UN);
     }
@@ -105,6 +107,7 @@ function jobStatus(): never
         'server_status' => $serverStatus,
         'last_power' => $lastPower,
         'power_enabled' => $powerEnabled,
+        'power_pending' => $powerPending,
         'log' => $log,
         'timestamp' => time()
     ]);
@@ -217,4 +220,41 @@ function startJob(): never
         'message' => 'Job reserved',
         'job_id' => $jobId
     ], 202);
+}
+
+function hasPendingPowerOperation(
+    string $directory = '/mnt/cache/.kvm',
+    string $mountpoint = '/mnt/cache'
+): bool {
+    $output = [];
+    $exitCode = 0;
+
+    exec(
+        'mountpoint -q -- ' . escapeshellarg($mountpoint),
+        $output,
+        $exitCode
+    );
+
+    if ($exitCode !== 0 ||
+        !is_dir($directory) ||
+        !is_readable($directory) ||
+        !is_executable($directory)) {
+        return true;
+    }
+
+    foreach ([
+        'server-start.pending',
+        'unraid2-start.pending',
+        'unraid2-stop.pending'
+    ] as $marker) {
+        $path = $directory . '/' . $marker;
+
+        clearstatcache(true, $path);
+
+        if (file_exists($path) || is_link($path)) {
+            return true;
+        }
+    }
+
+    return false;
 }

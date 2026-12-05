@@ -57,12 +57,15 @@
             $('<button>')
                 .attr('type', 'button')
                 .prop('disabled', true)
+                .addClass('rsm-start-button')
+                .attr('data-server-id', server.id)
+                .attr('data-server-name', server.name)
+                .attr('data-eligible', String(
+                    server.enabled === true &&
+                    server.power_management === true &&
+                    server.local_host === false
+                ))
                 .text('Start'),
-
-            $('<button>')
-                .attr('type', 'button')
-                .prop('disabled', true)
-                .text('Shutdown'),
 
             $('<button>')
                 .attr('type', 'button')
@@ -99,6 +102,8 @@
     let registryLoading = false;
 
     function setNetworkStatus(card, value) {
+        card.attr("data-network-observed-at", Date.now());
+
         const allowed = [
             'ONLINE',
             'UNREACHABLE',
@@ -284,6 +289,12 @@
     function refreshKvm() {
         clearTimeout(kvmTimer);
 
+        if (window.rsmKvmSwitch.isBusy() ||
+            window.rsmOperations.isBusy()) {
+            kvmTimer = setTimeout(refreshKvm, 5000);
+            return;
+        }
+
         if (kvmRequest || registryLoading) {
             return;
         }
@@ -315,6 +326,9 @@
     }
 
     function loadServers() {
+        if (registryLoading || window.rsmKvmSwitch.isBusy()) {
+            return;
+        }
         registryLoading = true;
         clearTimeout(kvmTimer);
 

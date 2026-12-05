@@ -1,0 +1,283 @@
+(function ($) {
+    'use strict';
+
+    const endpoint =
+        '/plugins/remote.server.manager/include/backend.php';
+
+    let requesting = false;
+    let submitting = false;
+    let active = true;
+    let powerEnabled = false;
+    let powerPending = true;
+    let lastCompletedJob = null;
+    let statusObservedAt = 0;
+
+    function request(data) {
+        return $.ajax({
+            url: endpoint,
+            method: 'POST',
+            dataType: 'json',
+            timeout: 15000,
+            data: data
+        });
+    }
+
+    function setLog(selector, value) {
+        const element = $(selector);
+        const log = typeof value === 'string' ? value : '';
+
+        if (element.text() !== log) {
+            element.text(log);
+            element.scrollTop(element.prop('scrollHeight'));
+        }
+    }
+
+    function formatDuration(seconds) {
+        if (!Number.isFinite(seconds)) {
+            return '--';
+        }
+
+        seconds = Math.max(0, Math.floor(seconds));
+
+        return [
+            Math.floor(seconds / 3600),
+            Math.floor(seconds % 3600 / 60),
+            seconds % 60
+        ].map(value =>
+            String(value).padStart(2, '0')
+        ).join(':');
+    }
+
+    function isBusy() {
+        return submitting || active;
+    }
+
+    function updateButtons() {
+        const blocked =
+            isBusy() ||
+            !powerEnabled ||
+            powerPending ||
+            Date.now() - statusObservedAt > 10000 ||
+            window.rsmKvmSwitch.isBusy() ||
+            window.rsmServerOverview.isBusy();
+
+        $('.rsm-start-button').each(function () {
+            const button = $(this);
+            const card = button.closest('.rsm-overview-card');
+
+            const network = card
+                .find('.rsm-network-status strong').text();
+
+            const power = card
+                .find('.rsm-kvm-power strong').text();
+
+            const selection = card
+                .find('.rsm-kvm-selection strong').text();
+
+            const networkAt = Number(
+                card.attr('data-network-observed-at') || 0
+            );
+
+            button.prop('disabled',
+                blocked ||
+                button.attr('data-eligible') !== 'true' ||
+                network !== 'UNREACHABLE' ||
+                Date.now() - networkAt > 45000 ||
+                power === 'ON' ||
+                selection === 'PORT MISMATCH'
+            );
+        });
+
+        $('.rsm-kvm-button').each(function () {
+            $(this).prop('disabled',
+                isBusy() ||
+                powerEnabled ||
+                powerPending ||
+                window.rsmKvmSwitch.isBusy() ||
+                $(this).attr('data-enabled') !== 'true'
+            );
+        });
+    }
+
+    function render(data) {
+        const job = data.job || {};
+        const history = data.last_power;
+        const previous = history?.job;
+
+        active = data.active !== false;
+        powerEnabled = data.power_enabled === true;
+        powerPending = data.power_pending !== false;
+        statusObservedAt = Date.now();
+
+        $('#rsm-power-enabled').text(
+            powerEnabled ? 'ENABLED' : 'DISABLED'
+        );
+
+        $('#rsm-pending').text(
+            powerPending ? 'BLOCKED' : 'None'
+        );
+
+        $('#rsm-operation').text(
+            active
+                ? (job.action === 'server_start'
+                    ? 'STARTING ' + job.server_id
+                    : 'BUSY')
+                : 'IDLE'
+        );
+
+        $('#rsm-result').text(
+            (job.status || 'unknown').toUpperCase()
+        );
+
+        $('#rsm-elapsed').text(
+            Number.isFinite(job.started)
+                ? formatDuration(
+                    (job.finished || data.timestamp) - job.started
+                )
+                : '--'
+        );
+
+        setLog('#rsm-log', data.log);
+
+        $('#rsm-last-server').text(
+            previous?.server_id ||
+            (previous ? 'Unraid2 (Legacy)' : '--')
+        );
+
+        $('#rsm-last-action').text(
+            previous
+                ? (previous.action === 'stop'
+                    ? 'SHUTDOWN' : 'START')
+                : '--'
+        );
+
+        $('#rsm-last-result').text(
+            previous?.status?.toUpperCase() || '--'
+        );
+
+        $('#rsm-last-duration').text(
+            formatDuration(history?.duration_seconds)
+        );
+
+        setLog(
+            '#rsm-power-log',
+            history?.log || 'No power operation recorded.'
+        );
+
+        if (!active &&
+            job.action === 'server_start' &&
+            job.id !== lastCompletedJob) {
+
+            lastCompletedJob = job.id;
+
+            $('.rsm-start-button').prop('disabled', true);
+
+            $('#rsm-overview-refresh').trigger('click');
+        }
+
+        updateButtons();
+    }
+
+    function pollJob() {
+        if (requesting || submitting) {
+            return;
+        }
+
+        requesting = true;
+
+        request({
+            action: 'job_status'
+        }).done(function (data) {
+            if (data.ok === true) {
+                render(data);
+            } else {
+                invalidateStatus();
+            }
+        }).fail(invalidateStatus)
+          .always(function () {
+              requesting = false;
+              updateButtons();
+          });
+    }
+
+    function invalidateStatus() {
+        active = true;
+        powerEnabled = false;
+        powerPending = true;
+        statusObservedAt = 0;
+
+        $('#rsm-operation').text('STATUS UNAVAILABLE');
+        $('#rsm-power-enabled').text('UNKNOWN');
+        $('#rsm-pending').text('UNKNOWN');
+
+        updateButtons();
+    }
+
+    $(document).on('click', '.rsm-start-button', function () {
+        updateButtons();
+
+        if (this.disabled || requesting || submitting) {
+            return;
+        }
+
+        const serverId = $(this).attr('data-server-id');
+        const serverName = $(this).attr('data-server-name');
+
+        if (!serverId ||
+            !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(serverId)) {
+            return;
+        }
+
+        if (!window.confirm('Start ' + serverName + '?')) {
+            return;
+        }
+
+        updateButtons();
+
+        if (this.disabled) {
+            return;
+        }
+
+        submitting = true;
+        updateButtons();
+
+        $('#rsm-operation').text('REQUESTING ' + serverName);
+
+        request({
+            action: 'job_start',
+            operation: 'server_start',
+            server_id: serverId
+        }).done(function (data) {
+            invalidateStatus();
+
+            if (data.ok === true && data.job_id) {
+                $('#rsm-operation').text('START REQUESTED');
+            } else {
+                window.alert('Job reservation not confirmed');
+            }
+        }).fail(function (xhr) {
+            invalidateStatus();
+
+            window.alert(
+                xhr.responseJSON?.error ||
+                'Start request uncertain. Check operation status.'
+            );
+        }).always(function () {
+            submitting = false;
+            pollJob();
+        });
+    });
+
+    window.rsmOperations = {
+        isBusy: isBusy,
+        updateButtons: updateButtons
+    };
+
+    $(function () {
+        pollJob();
+
+        setInterval(pollJob, 2000);
+        setInterval(updateButtons, 1000);
+    });
+
+})(jQuery);
