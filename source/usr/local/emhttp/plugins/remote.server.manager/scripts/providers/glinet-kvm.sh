@@ -247,3 +247,74 @@ kvm_get_atx_state() {
 
     jq '.result' <<< "$STATE"
 }
+
+# Wait for the selected ATX board to become available.
+kvm_wait_for_atx() {
+    local PORT="${1:?Port index required}"
+    local ID="${2:?Port ID required}"
+    local STATE
+    local ATTEMPT
+
+    for ATTEMPT in {1..15}; do
+        STATE=$(kvm_get_atx_state "$PORT" "$ID") ||
+            return 1
+
+        if jq -e '
+            .enabled == true and .busy == false
+        ' <<< "$STATE" >/dev/null; then
+            printf '%s\n' "$STATE"
+            return 0
+        fi
+
+        if (( ATTEMPT < 15 )); then
+            sleep 1
+        fi
+    done
+
+    kvm_error "ATX board readiness timed out"
+    return 1
+}
+
+# Send one short power-button press to an offline server.
+# The caller must hold the shared KVM management lock.
+# External KVM port changes must not occur during this operation.
+kvm_power_on() {
+    local PORT="${1:?Port index required}"
+    local ID="${2:?Port ID required}"
+    local STATE
+    local RESPONSE
+
+    STATE=$(kvm_get_atx_state "$PORT" "$ID") ||
+        return 1
+
+    jq -e '
+        .enabled == true and
+        .busy == false and
+        .power == "off"
+    ' <<< "$STATE" >/dev/null || {
+        kvm_error "Power-on preconditions not satisfied"
+        return 1
+    }
+
+    kvm_verify_port "$PORT" "$ID" || return 1
+
+    # Never retry this request automatically.
+    if ! RESPONSE=$(kvm_api -X POST \
+        "$KVM_URL/api/atx/click?button=power"); then
+        kvm_error "Power command outcome uncertain - do not retry"
+        return 1
+    fi
+
+    if ! jq -e '.ok == true' \
+        <<< "$RESPONSE" >/dev/null; then
+        kvm_error "Power command not confirmed - do not retry"
+        return 1
+    fi
+
+    if ! kvm_verify_port "$PORT" "$ID"; then
+        kvm_error "Port changed after power command - do not retry"
+        return 1
+    fi
+
+    printf '%s\n' "OK - ATX power command accepted"
+}
