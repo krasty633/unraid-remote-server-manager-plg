@@ -1,0 +1,130 @@
+Menu="Utilities MyFavorites"
+Icon="server"
+Title="Remote Server Manager"
+---
+<style>
+.rsm-container {
+    max-width: 900px;
+    margin: 20px 0;
+}
+
+.rsm-panel {
+    border: 1px solid #80808055;
+    border-radius: 6px;
+    padding: 24px;
+    margin-bottom: 20px;
+}
+
+.rsm-header {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.rsm-header .fa {
+    font-size: 32px;
+    color: #ff8c2f;
+}
+
+.rsm-version {
+    font-size: 12px;
+    opacity: 0.65;
+}
+
+.rsm-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.rsm-table td {
+    padding: 12px;
+    border-bottom: 1px solid #80808033;
+}
+
+.rsm-table td:first-child {
+    width: 40%;
+    font-weight: bold;
+}
+
+.rsm-actions {
+    margin-top: 20px;
+}
+
+.rsm-log {
+    font-family: monospace;
+    white-space: pre-wrap;
+    background: #80808015;
+    padding: 15px;
+    border-radius: 4px;
+    min-height: 100px;
+}
+</style>
+
+<div class="rsm-container">
+
+    <div class="rsm-panel">
+
+        <div class="rsm-header">
+            <i class="fa fa-server"></i>
+            <div>
+                <strong>Remote Server Manager</strong>
+                <div class="rsm-version">
+                    Version 0.1.0-dev
+                </div>
+            </div>
+        </div>
+
+        <table class="rsm-table">
+            <tr>
+                <td>Server Name</td>
+                <td>Unraid2</td>
+            </tr>
+            <tr>
+                <td>Server Address</td>
+                <td>10.0.1.19</td>
+            </tr>
+            <tr>
+                <td>Power State</td>
+                <td>Unknown</td>
+            </tr>
+            <tr>
+                <td>Network Status</td>
+                <td>Unknown</td>
+            </tr>
+            <tr>
+                <td>Power-on Provider</td>
+                <td>GL.iNet KVM</td>
+            </tr>
+            <tr>
+                <td>Shutdown Provider</td>
+                <td>Restricted SSH</td>
+            </tr>
+            <tr>
+                <td>Boot Timeout</td>
+                <td>300 seconds</td>
+            </tr>
+            <tr>
+                <td>Shutdown Timeout</td>
+                <td>300 seconds</td>
+            </tr>
+        </table>
+
+        <div class="rsm-actions">
+            <input type="button" value="Start" disabled>
+            <input type="button" value="Shutdown" disabled>
+            <input type="button" value="Refresh" disabled>
+            <input type="button" value="WebGUI"
+                onclick="window.open('http://10.0.1.19',
+                '_blank', 'noopener,noreferrer')">
+        </div>
+
+    </div>
+
+    <div class="rsm-panel">
+        <h3>Operation Log</h3>
+        <div class="rsm-log">Remote Server Manager initialized.
+Backend integration pending.</div>
+    </div>
+
+</div>
