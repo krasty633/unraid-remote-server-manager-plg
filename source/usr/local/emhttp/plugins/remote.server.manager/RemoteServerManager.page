@@ -70,7 +70,7 @@ Title="Remote Server Manager"
             <div>
                 <strong>Remote Server Manager</strong>
                 <div class="rsm-version">
-                    Version 0.1.1-dev
+                    Version 0.1.2-dev
                 </div>
             </div>
         </div>
@@ -93,6 +93,18 @@ Title="Remote Server Manager"
                 <td id="rsm-network">Unknown</td>
             </tr>
             <tr>
+                <td>Operation</td>
+                <td id="rsm-operation">IDLE</td>
+            </tr>
+            <tr>
+                <td>Last Result</td>
+                <td id="rsm-result">Unknown</td>
+            </tr>
+            <tr>
+                <td>Elapsed Time</td>
+                <td id="rsm-elapsed">--</td>
+            </tr>
+            <tr>
                 <td>Power-on Provider</td>
                 <td>GL.iNet KVM</td>
             </tr>
@@ -111,8 +123,8 @@ Title="Remote Server Manager"
         </table>
 
         <div class="rsm-actions">
-            <input type="button" value="Start" disabled>
-            <input type="button" value="Shutdown" disabled>
+            <input type="button" value="Start" id="rsm-start" disabled>
+            <input type="button" value="Shutdown" id="rsm-stop" disabled>
             <input type="button" value="Refresh" id="rsm-refresh">
             <input type="button" value="WebGUI"
                 onclick="window.open('http://10.0.1.19',
@@ -122,7 +134,7 @@ Title="Remote Server Manager"
     </div>
 
     <div class="rsm-panel">
-        <h3>Operation Log</h3>
+        <h3>Operation Log <span id="rsm-live"></span></h3>
         <div class="rsm-log" id="rsm-log">Remote Server Manager initialized.
 Backend integration pending.</div>
     </div>
@@ -145,6 +157,25 @@ Backend integration pending.</div>
 }
 </style>
 
+<style>
+.rsm-warning {
+    color: #e8a23b;
+    font-weight: bold;
+}
+
+#rsm-live {
+    font-size: 11px;
+    color: #45ad65;
+    margin-left: 10px;
+}
+
+.rsm-log {
+    max-height: 400px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
+</style>
+
 <script>
 (function () {
     "use strict";
@@ -152,80 +183,292 @@ Backend integration pending.</div>
     const endpoint =
         "/plugins/remote.server.manager/include/backend.php";
 
-    let refreshing = false;
+    const pollInterval = 2000;
 
-    function setStatus(selector, value, positive) {
-        $(selector)
-            .removeClass("rsm-online rsm-offline rsm-unknown")
-            .addClass(positive ? "rsm-online" : "rsm-offline")
-            .text(value);
-    }
+    let requesting = false;
+    let timer = null;
+    let lastJobId = null;
 
-    function showError(message) {
-        $("#rsm-power, #rsm-network")
-            .removeClass("rsm-online rsm-offline")
-            .addClass("rsm-unknown")
-            .text("UNKNOWN");
-
-        $("#rsm-log").text(message);
-    }
-
-    function refreshStatus() {
-        if (refreshing) {
-            return;
-        }
-
-        refreshing = true;
-
-        $("#rsm-refresh").prop("disabled", true);
-        $("#rsm-log").text("Requesting server status...");
-
-        $.ajax({
+    function request(data) {
+        return $.ajax({
             url: endpoint,
             method: "POST",
             dataType: "json",
-            data: { action: "status" },
-            timeout: 60000
-        })
-        .done(function (data) {
-            if (!data.ok) {
-                showError(data.log || data.error || "Unknown error");
-                return;
-            }
-
-            setStatus(
-                "#rsm-power",
-                data.power.toUpperCase(),
-                data.power === "on"
-            );
-
-            setStatus(
-                "#rsm-network",
-                data.network,
-                data.network === "ONLINE"
-            );
-
-            $("#rsm-log").text(data.log);
-        })
-        .fail(function (xhr, status) {
-            const response = xhr.responseJSON || {};
-
-            showError(
-                response.log ||
-                response.error ||
-                "Request failed: " + status +
-                " (HTTP " + xhr.status + ")"
-            );
-        })
-        .always(function () {
-            refreshing = false;
-            $("#rsm-refresh").prop("disabled", false);
+            data: data,
+            timeout: 15000
         });
     }
 
-    $(function () {
+    function setField(selector, value, cssClass) {
+        $(selector)
+            .removeClass(
+                "rsm-online rsm-offline " +
+                "rsm-unknown rsm-warning"
+            )
+            .addClass(cssClass || "")
+            .text(value);
+    }
+
+    function setLog(log) {
+        const element = $("#rsm-log");
+
+        if (element.text() !== log) {
+            element.text(log);
+            element.scrollTop(element.prop("scrollHeight"));
+        }
+    }
+
+    function formatElapsed(seconds) {
+        seconds = Math.max(0, Math.floor(seconds));
+
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor((seconds % 3600) / 60);
+        const secs = seconds % 60;
+
+        return [hours, minutes, secs]
+            .map(value => String(value).padStart(2, "0"))
+            .join(":");
+    }
+
+    function showError(message) {
+        setField("#rsm-power", "UNKNOWN", "rsm-unknown");
+        setField("#rsm-network", "UNKNOWN", "rsm-unknown");
+        setField("#rsm-operation", "ERROR", "rsm-offline");
+        setField("#rsm-result", "ERROR", "rsm-offline");
+
+        $("#rsm-live").text("");
+        setLog(message);
+
+        $("#rsm-start, #rsm-stop").prop("disabled", true);
+    }
+
+    function renderServerStatus(log) {
+        const power = log.match(
+            /Power State:\s*(on|off)\s*$/m
+        );
+
+        const network = log.match(
+            /Network:\s*(ONLINE|OFFLINE)\s*$/m
+        );
+
+        if (!power || !network) {
+            setField("#rsm-power", "UNKNOWN", "rsm-unknown");
+            setField("#rsm-network", "UNKNOWN", "rsm-unknown");
+            return;
+        }
+
+        setField(
+            "#rsm-power",
+            power[1].toUpperCase(),
+            power[1] === "on"
+                ? "rsm-online"
+                : "rsm-offline"
+        );
+
+        setField(
+            "#rsm-network",
+            network[1],
+            network[1] === "ONLINE"
+                ? "rsm-online"
+                : "rsm-offline"
+        );
+    }
+
+    function renderJob(data) {
+        const job = data.job || {};
+        const state = job.status || "unknown";
+        const active = data.active === true;
+
+        lastJobId = job.id || null;
+
+        // Physical power controls remain disabled.
+        $("#rsm-start, #rsm-stop").prop("disabled", true);
+        $("#rsm-refresh").prop("disabled", active);
+
+        $("#rsm-live").text(active ? "LIVE" : "");
+
+        if (job.started) {
+            const end = job.finished ||
+                data.timestamp ||
+                Math.floor(Date.now() / 1000);
+
+            $("#rsm-elapsed").text(
+                formatElapsed(end - job.started)
+            );
+        } else {
+            $("#rsm-elapsed").text("--");
+        }
+
+        if (typeof data.log === "string") {
+            setLog(data.log);
+        }
+
+        if (active) {
+            setField(
+                "#rsm-operation",
+                state === "queued"
+                    ? "QUEUED"
+                    : "RUNNING",
+                "rsm-warning"
+            );
+
+            setField(
+                "#rsm-result",
+                "IN PROGRESS",
+                "rsm-warning"
+            );
+
+            return;
+        }
+
+        switch (state) {
+            case "completed":
+                setField("#rsm-operation", "IDLE");
+                setField(
+                    "#rsm-result",
+                    "SUCCESS",
+                    "rsm-online"
+                );
+
+                if (job.action === "status") {
+                    renderServerStatus(data.log || "");
+                }
+                break;
+
+            case "failed":
+            case "interrupted":
+                showError(
+                    data.log ||
+                    "Operation " + state
+                );
+
+                setField(
+                    "#rsm-result",
+                    state.toUpperCase(),
+                    "rsm-offline"
+                );
+                break;
+
+            case "idle":
+                setField("#rsm-operation", "IDLE");
+                break;
+
+            default:
+                showError("Unknown job state");
+        }
+    }
+
+    function schedulePoll() {
+        clearTimeout(timer);
+
+        timer = setTimeout(
+            pollJob,
+            pollInterval
+        );
+    }
+
+    async function pollJob() {
+        if (requesting) {
+            schedulePoll();
+            return;
+        }
+
+        requesting = true;
+
+        try {
+            const data = await request({
+                action: "job_status"
+            });
+
+            if (!data.ok) {
+                throw new Error(
+                    data.error || "Job status failed"
+                );
+            }
+
+            renderJob(data);
+
+        } catch (error) {
+            showError(
+                error.responseJSON?.error ||
+                error.message ||
+                "Job polling failed"
+            );
+        } finally {
+            requesting = false;
+            schedulePoll();
+        }
+    }
+
+    async function refreshStatus() {
+        if (requesting) {
+            return;
+        }
+
+        clearTimeout(timer);
+        requesting = true;
+
+        $("#rsm-refresh").prop("disabled", true);
+
+        setField(
+            "#rsm-operation",
+            "REQUESTING",
+            "rsm-warning"
+        );
+
+        try {
+            const reservation = await request({
+                action: "job_start",
+                operation: "status"
+            });
+
+            if (!reservation.ok) {
+                throw new Error(
+                    reservation.error ||
+                    "Job reservation failed"
+                );
+            }
+
+            lastJobId = reservation.job_id;
+
+        } catch (error) {
+            if (error.status !== 409) {
+                showError(
+                    error.responseJSON?.error ||
+                    error.message ||
+                    "Job reservation failed"
+                );
+            }
+        } finally {
+            requesting = false;
+            pollJob();
+        }
+    }
+
+    $(async function () {
         $("#rsm-refresh").on("click", refreshStatus);
-        refreshStatus();
+
+        try {
+            const data = await request({
+                action: "job_status"
+            });
+
+            if (!data.ok) {
+                throw new Error("Initial job query failed");
+            }
+
+            renderJob(data);
+
+            if (data.active) {
+                schedulePoll();
+            } else {
+                refreshStatus();
+            }
+
+        } catch (error) {
+            showError("Initial connection failed");
+            schedulePoll();
+        }
     });
 
 })();

@@ -1,0 +1,94 @@
+#!/bin/bash
+
+set -euo pipefail
+umask 077
+
+RUNTIME="/run/remote-server-manager"
+BACKEND="/boot/config/kvm/unraid2-control.sh"
+ACTION="${1:-}"
+JOB_ID="${2:-}"
+
+LOG="$RUNTIME/operation.log"
+STATE="$RUNTIME/operation.json"
+LOCK="$RUNTIME/worker.lock"
+
+case "$ACTION" in
+    status) ;;
+    *) exit 64 ;;
+esac
+
+[[ -n "$JOB_ID" ]] || exit 64
+
+# Verify the inherited lock descriptor.
+[[ -e "/proc/$$/fd/9" ]] || exit 75
+[[ "/proc/$$/fd/9" -ef "$LOCK" ]] || exit 75
+
+flock -n 9 || exit 75
+
+# Verify that this worker owns the reserved job.
+jq -e \
+    --arg id "$JOB_ID" \
+    --arg action "$ACTION" \
+    '.id == $id and
+     .action == $action and
+     .status == "queued"' \
+    "$STATE" >/dev/null || exit 65
+
+STARTED=$(jq -er '.started' "$STATE")
+
+write_state() {
+    local STATUS="$1"
+    local CODE="${2:-null}"
+    local FINISHED="${3:-null}"
+
+    jq -n \
+        --arg id "$JOB_ID" \
+        --arg action "$ACTION" \
+        --arg status "$STATUS" \
+        --argjson pid "$$" \
+        --argjson started "$STARTED" \
+        --argjson finished "$FINISHED" \
+        --argjson exit_code "$CODE" \
+        '{
+            id: $id,
+            action: $action,
+            status: $status,
+            pid: $pid,
+            started: $started,
+            finished: $finished,
+            exit_code: $exit_code
+        }' > "$STATE.tmp"
+
+    mv -f "$STATE.tmp" "$STATE"
+}
+
+finish() {
+    local RC=$?
+    local RESULT="completed"
+
+    trap - EXIT
+
+    if (( RC != 0 )); then
+        RESULT="failed"
+    fi
+
+    write_state "$RESULT" "$RC" "$(date +%s)"
+    exit "$RC"
+}
+
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+write_state "running"
+
+printf '[%s] Worker started: %s\n' \
+    "$(date '+%Y-%m-%d %H:%M:%S')" "$ACTION" >> "$LOG"
+
+printf '[%s] Job ID: %s\n' \
+    "$(date '+%Y-%m-%d %H:%M:%S')" "$JOB_ID" >> "$LOG"
+
+/bin/bash "$BACKEND" "$ACTION" >> "$LOG" 2>&1
+
+printf '[%s] Worker completed successfully\n' \
+    "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG"

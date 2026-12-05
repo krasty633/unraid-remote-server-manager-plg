@@ -27,6 +27,17 @@ if (!function_exists('csrf_terminate')) {
     respond(['ok' => false, 'error' => 'Request validation unavailable'], 503);
 }
 
+require_once __DIR__ . "/jobs.php";
+
+switch ($_POST["action"] ?? "") {
+    case "job_start":
+        startJob();
+        break;
+    case "job_status":
+        jobStatus();
+        break;
+}
+
 // Explicit action allowlist.
 $action = $_POST['action'] ?? '';
 

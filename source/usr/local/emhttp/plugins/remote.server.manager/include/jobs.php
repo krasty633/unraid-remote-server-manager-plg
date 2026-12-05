@@ -1,0 +1,148 @@
+<?php
+
+declare(strict_types=1);
+
+const RSM_RUNTIME = '/run/remote-server-manager';
+const RSM_LAUNCHER = '/usr/local/emhttp/plugins/remote.server.manager/scripts/launcher.sh';
+
+function ensureRuntime(): void
+{
+    umask(0077);
+
+    if (!is_dir(RSM_RUNTIME)) {
+        if (!@mkdir(RSM_RUNTIME, 0700) && !is_dir(RSM_RUNTIME)) {
+            respond([
+                'ok' => false,
+                'error' => 'Runtime directory unavailable'
+            ], 503);
+        }
+    }
+}
+
+function readJob(): array
+{
+    $file = RSM_RUNTIME . '/operation.json';
+
+    if (!is_file($file)) {
+        return ['status' => 'idle'];
+    }
+
+    $state = json_decode((string) file_get_contents($file), true);
+
+    return is_array($state)
+        ? $state
+        : ['status' => 'unknown'];
+}
+
+function jobStatus(): never
+{
+    ensureRuntime();
+
+    $lock = fopen(RSM_RUNTIME . '/worker.lock', 'c');
+
+    if ($lock === false) {
+        respond([
+            'ok' => false,
+            'error' => 'Worker lock unavailable'
+        ], 503);
+    }
+
+    $available = flock($lock, LOCK_EX | LOCK_NB);
+    $active = !$available;
+
+    $state = readJob();
+
+    if (!$active && in_array(
+        $state['status'] ?? '',
+        ['queued', 'running'],
+        true
+    )) {
+        $state['status'] = 'interrupted';
+    }
+
+    $logFile = RSM_RUNTIME . '/operation.log';
+
+    $log = is_file($logFile)
+        ? (string) file_get_contents($logFile)
+        : '';
+
+    if ($available) {
+        flock($lock, LOCK_UN);
+    }
+
+    fclose($lock);
+
+    respond([
+        'ok' => true,
+        'active' => $active,
+        'job' => $state,
+        'log' => $log,
+        'timestamp' => time()
+    ]);
+}
+
+function startJob(): never
+{
+    ensureRuntime();
+
+    $action = $_POST['operation'] ?? '';
+
+    // Read-only development stage.
+    if ($action !== 'status') {
+        respond([
+            'ok' => false,
+            'error' => 'Invalid operation'
+        ], 400);
+    }
+
+    if (!is_readable(RSM_LAUNCHER)) {
+        respond([
+            'ok' => false,
+            'error' => 'Launcher unavailable'
+        ], 503);
+    }
+
+    $output = [];
+    $exitCode = 0;
+
+    // The launcher acquires and transfers the exclusive lock.
+    exec(
+        '/bin/bash ' . escapeshellarg(RSM_LAUNCHER) .
+        ' status 2>&1',
+        $output,
+        $exitCode
+    );
+
+    if ($exitCode === 75) {
+        respond([
+            'ok' => false,
+            'error' => 'Another operation is running'
+        ], 409);
+    }
+
+    if ($exitCode !== 0) {
+        respond([
+            'ok' => false,
+            'error' => 'Job reservation failed',
+            'exit_code' => $exitCode
+        ], 503);
+    }
+
+    $jobId = trim(implode("\n", $output));
+
+    if (!preg_match(
+        '/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D',
+        $jobId
+    )) {
+        respond([
+            'ok' => false,
+            'error' => 'Invalid job reservation response'
+        ], 503);
+    }
+
+    respond([
+        'ok' => true,
+        'message' => 'Job reserved',
+        'job_id' => $jobId
+    ], 202);
+}
