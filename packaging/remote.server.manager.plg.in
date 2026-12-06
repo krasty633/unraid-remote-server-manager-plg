@@ -1,0 +1,217 @@
+<?xml version="1.0" standalone="yes"?>
+
+<PLUGIN
+    name="remote.server.manager"
+    author="Remote Server Manager"
+    version="@VERSION@"
+    launch="RemoteServerManager"
+    icon="server"
+    min="7.4.1">
+
+<CHANGES>
+### @VERSION@
+- Native Unraid plugin packaging.
+- Offline installation and boot persistence.
+- SHA256 package integrity validation.
+- Protected installation and removal lifecycle.
+- Preserve persistent server configuration.
+</CHANGES>
+
+<FILE Run="/bin/bash">
+<INLINE><![CDATA[
+set -euo pipefail
+umask 077
+
+NAME="remote.server.manager"
+PACKAGE="/boot/config/plugins/$NAME/@PACKAGE@"
+CHECKSUM="@SHA256@"
+
+RUNTIME="/run/remote-server-manager"
+CONTROL_LOCK="/var/lock/unraid2-control.lock"
+CACHE="/mnt/cache/.kvm"
+PLUGIN="/usr/local/emhttp/plugins/$NAME"
+
+fail() {
+    echo "ERROR - $*" >&2
+    exit 1
+}
+
+echo "=== Remote Server Manager Installation ==="
+
+mountpoint -q /boot ||
+    fail "Boot storage unavailable"
+
+install -d -m 700 "$RUNTIME"
+
+exec 8>>"$RUNTIME/worker.lock"
+flock -n 8 ||
+    fail "Operation in progress"
+
+exec 9>>"$CONTROL_LOCK"
+flock -n 9 ||
+    fail "KVM operation in progress"
+
+is_boot_install() {
+    local pid="$PPID"
+    local parent
+    local arg
+    local depth=0
+    local record
+
+    [[ ! -e "$PLUGIN" && ! -L "$PLUGIN" ]] ||
+        return 1
+
+    [[ ! -e "/var/log/plugins/$NAME.plg" &&
+       ! -L "/var/log/plugins/$NAME.plg" ]] ||
+        return 1
+
+    for record in /var/log/packages/"$NAME"-*; do
+        [[ ! -e "$record" && ! -L "$record" ]] ||
+            return 1
+    done
+
+    while [[ "$pid" =~ ^[0-9]+$ ]] &&
+          (( pid > 1 && depth < 32 )); do
+
+        [[ -r "/proc/$pid/cmdline" ]] ||
+            return 1
+
+        while IFS= read -r -d "" arg; do
+            if [[ "$arg" == "/etc/rc.d/rc.local" ]]; then
+                return 0
+            fi
+        done < "/proc/$pid/cmdline"
+
+        parent=$(awk '/^PPid:/ {print $2}'  "/proc/$pid/status") || return 1
+
+        [[ "$parent" != "$pid" ]] || return 1
+
+        pid="$parent"
+        depth=$((depth + 1))
+    done
+
+    return 1
+}
+
+if is_boot_install; then
+    echo "Installation context: BOOT"
+    echo "Pending operation markers will be preserved."
+else
+    echo "Installation context: LIVE"
+
+    mountpoint -q /mnt/cache ||
+        fail "Cannot verify pending operations during live installation"
+
+    for marker in server-start.pending unraid2-start.pending unraid2-stop.pending; do
+        if [[ -e "$CACHE/$marker" || -L "$CACHE/$marker" ]]; then
+            fail "Unresolved power operation: $marker"
+        fi
+    done
+fi
+
+[[ -f "$PACKAGE" && ! -L "$PACKAGE" ]] ||
+    fail "Local package unavailable"
+
+echo "=== Package Integrity ==="
+
+printf '%s  %s\n' "$CHECKSUM" "$PACKAGE" |
+    sha256sum -c - ||
+    fail "Package integrity validation failed"
+
+echo "=== Disable Power Management ==="
+
+if [[ -e "$RUNTIME/power-enabled" || -L "$RUNTIME/power-enabled" ]]; then
+    fail "Disable power management before modifying the plugin"
+fi
+
+echo "=== Install Package ==="
+
+upgradepkg --install-new "$PACKAGE"
+
+echo "=== Verify Installation ==="
+
+[[ -f "$PLUGIN/README.md" ]] ||
+    fail "Plugin metadata missing"
+
+[[ -f "$PLUGIN/RemoteServerManager.page" ]] ||
+    fail "Plugin page missing"
+
+[[ -x "$PLUGIN/scripts/launcher.sh" ]] ||
+    fail "Launcher missing or not executable"
+
+[[ -x "$PLUGIN/scripts/worker.sh" ]] ||
+    fail "Worker missing or not executable"
+
+grep -Fq "Version @VERSION@" \
+    "$PLUGIN/RemoteServerManager.page" ||
+    fail "Installed version mismatch"
+
+[[ ! -e "$RUNTIME/power-enabled" &&
+   ! -L "$RUNTIME/power-enabled" ]] ||
+    fail "Power management unexpectedly enabled"
+
+echo
+echo "Remote Server Manager @VERSION@ installed."
+echo "Power management is disabled."
+echo "Persistent configuration preserved."
+]]></INLINE>
+</FILE>
+
+<FILE Run="/bin/bash" Method="remove">
+<INLINE><![CDATA[
+set -euo pipefail
+umask 077
+
+NAME="remote.server.manager"
+PACKAGE="@PACKAGE_ID@"
+
+RUNTIME="/run/remote-server-manager"
+CONTROL_LOCK="/var/lock/unraid2-control.lock"
+CACHE="/mnt/cache/.kvm"
+
+fail() {
+    echo "ERROR - $*" >&2
+    exit 1
+}
+
+echo "=== Remote Server Manager Removal ==="
+
+mountpoint -q /boot ||
+    fail "Boot storage unavailable"
+
+install -d -m 700 "$RUNTIME"
+
+exec 8>>"$RUNTIME/worker.lock"
+flock -n 8 ||
+    fail "Operation in progress"
+
+exec 9>>"$CONTROL_LOCK"
+flock -n 9 ||
+    fail "KVM operation in progress"
+
+mountpoint -q /mnt/cache ||
+    fail "Cannot verify pending power operations"
+
+for marker in server-start.pending unraid2-start.pending unraid2-stop.pending; do
+    if [[ -e "$CACHE/$marker" || -L "$CACHE/$marker" ]]; then
+        fail "Unresolved power operation: $marker"
+    fi
+done
+
+if [[ -e "$RUNTIME/power-enabled" || -L "$RUNTIME/power-enabled" ]]; then
+    fail "Disable power management before modifying the plugin"
+fi
+
+echo "=== Remove Package ==="
+
+removepkg "$PACKAGE"
+
+echo
+echo "Remote Server Manager removed."
+echo "Persistent configuration preserved."
+echo "Cached package preserved."
+echo "Operation history preserved."
+]]></INLINE>
+</FILE>
+
+</PLUGIN>
