@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . "/status.php";
 
 const RSM_RUNTIME = '/run/remote-server-manager';
 const RSM_LAUNCHER = '/usr/local/emhttp/plugins/remote.server.manager/scripts/launcher.sh';
@@ -87,7 +86,6 @@ function jobStatus(): never
         ? (string) file_get_contents($logFile)
         : '';
 
-    $serverStatus = parseServerStatus($state, $log, $active);
 
     $lastPower = readPowerHistory();
     $powerEnabled = is_file(RSM_RUNTIME . "/power-enabled");
@@ -104,7 +102,6 @@ function jobStatus(): never
         'ok' => true,
         'active' => $active,
         'job' => $state,
-        'server_status' => $serverStatus,
         'last_power' => $lastPower,
         'power_enabled' => $powerEnabled,
         'power_pending' => $powerPending,
@@ -119,7 +116,7 @@ function startJob(): never
 
     $action = $_POST['operation'] ?? '';
 
-    if (!in_array($action, ['status', 'start', 'stop', 'server_start'], true)) {
+    if ($action !== 'server_start') {
         respond([
             'ok' => false,
             'error' => 'Invalid operation'
@@ -241,8 +238,8 @@ function startJob(): never
 }
 
 function hasPendingPowerOperation(
-    string $directory = '/mnt/cache/.kvm',
-    string $mountpoint = '/mnt/cache'
+    string $directory = '/boot/config/plugins/remote.server.manager/state',
+    string $mountpoint = '/boot'
 ): bool {
     $output = [];
     $exitCode = 0;
@@ -253,26 +250,19 @@ function hasPendingPowerOperation(
         $exitCode
     );
 
+    clearstatcache(true, $directory);
+
     if ($exitCode !== 0 ||
         !is_dir($directory) ||
+        is_link($directory) ||
         !is_readable($directory) ||
         !is_executable($directory)) {
         return true;
     }
 
-    foreach ([
-        'server-start.pending',
-        'unraid2-start.pending',
-        'unraid2-stop.pending'
-    ] as $marker) {
-        $path = $directory . '/' . $marker;
+    $path = $directory . '/server-start.pending';
 
-        clearstatcache(true, $path);
+    clearstatcache(true, $path);
 
-        if (file_exists($path) || is_link($path)) {
-            return true;
-        }
-    }
-
-    return false;
+    return file_exists($path) || is_link($path);
 }

@@ -4,7 +4,7 @@ umask 077
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLG="$REPO/dist/remote.server.manager.plg"
-PACKAGE="remote.server.manager-0.5.1_dev-noarch-1.txz"
+PACKAGE="remote.server.manager-0.6.0_dev-noarch-1.txz"
 
 TEST="$(mktemp -d /tmp/rsm-lifecycle.XXXXXX)"
 trap 'rm -rf -- "$TEST"' EXIT
@@ -37,9 +37,7 @@ echo "=== Remote Server Manager Lifecycle Tests ==="
 
         $script = strtr((string) $file->INLINE, [
             "/boot" => $argv[2] . "/boot",
-            "/mnt/cache" => $argv[2] . "/cache",
             "/run/remote-server-manager" => $argv[2] . "/runtime",
-            "/var/lock/unraid2-control.lock" => $argv[2] . "/control.lock",
             "/usr/local/emhttp/plugins" => $argv[2] . "/plugins",
             "/var/log/plugins/" => $argv[2] . "/registrations/",
             "/var/log/packages/" => $argv[2] . "/packages/",
@@ -58,6 +56,31 @@ bash -n "$TEST/install.sh"
 bash -n "$TEST/remove.sh"
 
 echo "PASS - Lifecycle script extraction"
+
+echo "=== Isolation Validation ==="
+
+for METHOD in install remove; do
+    SCRIPT="$TEST/$METHOD.sh"
+
+    grep -Fxq "RUNTIME=\"$TEST/runtime\"" "$SCRIPT"
+    grep -Fq "CONTROL_LOCK=\"\$RUNTIME/management.lock\"" "$SCRIPT"
+    grep -Fxq "PERSISTENT=\"$TEST/boot/config/plugins/\$NAME\"" "$SCRIPT"
+
+    if grep -En \
+        '"/boot|/mnt/cache|/mnt/remotes|"/run/remote-server-manager|"/usr/local/emhttp/plugins|/var/lock/unraid2-control.lock|"/var/log/packages|"/var/log/plugins|"/proc/' \
+        "$SCRIPT"
+    then
+        echo "FAIL - Production path detected"
+        exit 1
+    fi
+done
+
+[[ "$(command -v upgradepkg)" == "$TEST/bin/upgradepkg" ]] || {
+    # Package manager mocks are created below.
+    [[ ! -e "$TEST/bin/upgradepkg" ]]
+}
+
+echo "PASS - Lifecycle paths isolated"
 
 cat > "$TEST/bin/mountpoint" <<'MOCK'
 #!/bin/bash
@@ -81,7 +104,7 @@ set -euo pipefail
 
 echo install >> "$TEST/package-calls"
 
-for LOCK in "$TEST/runtime/worker.lock" "$TEST/control.lock"; do
+for LOCK in "$TEST/runtime/worker.lock" "$TEST/runtime/management.lock"; do
     RC=0
     flock -s -n -E 99 "$LOCK" true || RC=$?
     if [[ "$RC" -ne 99 ]]; then
@@ -96,7 +119,7 @@ PLUGIN="$TEST/plugins/remote.server.manager"
 
 mkdir -p "$PLUGIN/scripts"
 
-echo "Version 0.5.1-dev" > "$PLUGIN/RemoteServerManager.page"
+echo "Version 0.6.0-dev" > "$PLUGIN/RemoteServerManager.page"
 if [[ ! -e "$TEST/missing-readme" ]]; then
     echo "**Remote Server Manager**" > "$PLUGIN/README.md"
 fi
@@ -119,7 +142,7 @@ set -euo pipefail
 
 echo remove >> "$TEST/package-calls"
 
-for LOCK in "$TEST/runtime/worker.lock" "$TEST/control.lock"; do
+for LOCK in "$TEST/runtime/worker.lock" "$TEST/runtime/management.lock"; do
     RC=0
     flock -s -n -E 99 "$LOCK" true || RC=$?
     if [[ "$RC" -ne 99 ]]; then
@@ -135,6 +158,12 @@ MOCK
 
 chmod 755 "$TEST/bin/"*
 
+for COMMAND in mountpoint upgradepkg removepkg; do
+    [[ "$(command -v "$COMMAND")" == "$TEST/bin/$COMMAND" ]]
+done
+
+echo "PASS - Lifecycle command mocks verified"
+
 reset_case() {
     rm -rf -- \
         "$TEST/runtime" \
@@ -143,7 +172,7 @@ reset_case() {
         "$TEST/plugins"
 
     rm -f -- \
-        "$TEST/control.lock" \
+        "$TEST/runtime/management.lock" \
         "$TEST/cache-unavailable" \
         "$TEST/boot-unavailable" \
         "$TEST/package-failure" \
@@ -153,7 +182,8 @@ reset_case() {
 
     mkdir -p \
         "$TEST/runtime" \
-        "$TEST/cache/.kvm" \
+        "$TEST/boot/config/plugins/remote.server.manager/state" \
+        "$TEST/boot/config/plugins/remote.server.manager/secrets" \
         "$TEST/boot/config/plugins/remote.server.manager" \
         "$TEST/plugins"
 
@@ -170,7 +200,7 @@ reset_case() {
         "$TEST/boot/config/plugins/remote.server.manager/servers.json"
 
     echo "credentials-test-data" > \
-        "$TEST/cache/.kvm/credentials.conf"
+        "$TEST/boot/config/plugins/remote.server.manager/secrets/credentials.conf"
 }
 
 run_case() {
@@ -223,7 +253,7 @@ for METHOD in install remove; do
         flock -n 9
         run_case "$METHOD: KVM lock held" "$METHOD" 1 0
         echo "$PASS $FAIL" > "$TEST/counters"
-    ) 9>>"$TEST/control.lock"
+    ) 9>>"$TEST/runtime/management.lock"
     read -r PASS FAIL < "$TEST/counters"
 
     reset_case
@@ -234,17 +264,14 @@ for METHOD in install remove; do
     ln -s nonexistent "$TEST/runtime/power-enabled"
     run_case "$METHOD: Safety dangling symlink" "$METHOD" 1 0
 
-    for MARKER in \
-        server-start.pending \
-        unraid2-start.pending \
-        unraid2-stop.pending
+    for MARKER in server-start.pending
     do
         reset_case
-        touch "$TEST/cache/.kvm/$MARKER"
+        touch "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER"
         run_case "$METHOD: $MARKER" "$METHOD" 1 0
 
         reset_case
-        ln -s nonexistent "$TEST/cache/.kvm/$MARKER"
+        ln -s nonexistent "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER"
         run_case "$METHOD: $MARKER symlink" "$METHOD" 1 0
     done
 
@@ -253,6 +280,73 @@ for METHOD in install remove; do
     run_case "$METHOD: Package manager failure" "$METHOD" 42 1
 
 done
+
+echo
+echo "=== Persistent State Safety Tests ==="
+
+for METHOD in install remove; do
+    reset_case
+
+    STATE_DIR="$TEST/boot/config/plugins/remote.server.manager/state"
+
+    rmdir "$STATE_DIR"
+
+    run_case "$METHOD: Missing state directory" \
+        "$METHOD" 1 0 "Persistent state directory unavailable"
+
+    reset_case
+
+    mv "$STATE_DIR" "$STATE_DIR.real"
+    ln -s "$STATE_DIR.real" "$STATE_DIR"
+
+    run_case "$METHOD: Symlinked state directory" \
+        "$METHOD" 1 0 "Persistent state directory unavailable"
+
+    reset_case
+
+    mkdir "$STATE_DIR/server-start.pending"
+
+    run_case "$METHOD: Directory pending marker" \
+        "$METHOD" 1 0 "Unresolved power operation"
+done
+
+echo
+echo "=== Direct Upgrade Protection Tests ==="
+
+reset_case
+touch "$TEST/packages/remote.server.manager-0.5.1_dev-noarch-1"
+
+run_case "Install: Legacy package rejected" \
+    install 1 0 "Installed package requires controlled removal"
+
+reset_case
+mkdir -p "$TEST/plugins/remote.server.manager"
+
+echo "Version 0.5.1-dev" > \
+    "$TEST/plugins/remote.server.manager/RemoteServerManager.page"
+
+run_case "Install: Legacy plugin directory rejected" \
+    install 1 0 "Installed version requires controlled removal"
+
+reset_case
+mkdir -p "$TEST/plugins/remote.server.manager"
+
+run_case "Install: Unverifiable plugin rejected" \
+    install 1 0 "Existing plugin installation cannot be verified"
+
+reset_case
+touch "$TEST/packages/${PACKAGE%.txz}"
+touch "$TEST/packages/remote.server.manager-0.5.1_dev-noarch-1"
+
+run_case "Install: Mixed package versions rejected" \
+    install 1 0 "Installed package requires controlled removal"
+
+reset_case
+ln -s nonexistent \
+    "$TEST/packages/remote.server.manager-0.5.1_dev-noarch-1"
+
+run_case "Install: Dangling legacy package record rejected" \
+    install 1 0 "Installed package requires controlled removal"
 
 echo
 echo "=== Installation Specific Tests ==="
@@ -264,11 +358,14 @@ run_case "Install: Boot unavailable" install 1 0
 reset_case
 touch "$TEST/cache-unavailable"
 mkdir -p "$TEST/plugins/remote.server.manager"
-run_case "Install: Live update without cache" install 1 0
+echo "Version 0.6.0-dev" > \
+    "$TEST/plugins/remote.server.manager/RemoteServerManager.page"
+touch "$TEST/packages/${PACKAGE%.txz}"
+run_case "Install: Same version without cache" install 0 1
 
 reset_case
 touch "$TEST/cache-unavailable"
-run_case "Install: Live fresh installation without cache" install 1 0
+run_case "Install: Live fresh installation without cache" install 0 1
 
 reset_case
 rm "$TEST/boot/config/plugins/remote.server.manager/$PACKAGE"
@@ -287,7 +384,7 @@ echo "=== Removal Specific Tests ==="
 
 reset_case
 touch "$TEST/cache-unavailable"
-run_case "Remove: Cache unavailable" remove 1 0
+run_case "Remove: Cache unavailable" remove 0 1
 
 reset_case
 mkdir -p "$TEST/plugins/remote.server.manager"
@@ -297,7 +394,7 @@ echo
 echo "=== Persistent Data Validation ==="
 
 if [[ "$(cat "$TEST/boot/config/plugins/remote.server.manager/servers.json")" == "registry-test-data" &&
-      "$(cat "$TEST/cache/.kvm/credentials.conf")" == "credentials-test-data" &&
+      "$(cat "$TEST/boot/config/plugins/remote.server.manager/secrets/credentials.conf")" == "credentials-test-data" &&
       -f "$TEST/boot/config/plugins/remote.server.manager/$PACKAGE" &&
       ! -e "$TEST/plugins/remote.server.manager" ]]; then
     echo "PASS - Persistent data preserved after removal"
@@ -331,19 +428,16 @@ boot_context
 touch "$TEST/cache-unavailable"
 run_case "Boot: Cache unavailable" install 0 1
 
-for MARKER in \
-    server-start.pending \
-    unraid2-start.pending \
-    unraid2-stop.pending
+for MARKER in server-start.pending
 do
     reset_case
     boot_context
 
-    echo "pending-test-data" > "$TEST/cache/.kvm/$MARKER"
+    echo "pending-test-data" > "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER"
 
     run_case "Boot: $MARKER" install 0 1
 
-    if [[ "$(cat "$TEST/cache/.kvm/$MARKER")" == "pending-test-data" ]]; then
+    if [[ "$(cat "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER")" == "pending-test-data" ]]; then
         echo "PASS - Boot: $MARKER preserved"
         PASS=$((PASS + 1))
     else
@@ -354,12 +448,12 @@ do
     reset_case
     boot_context
 
-    ln -s nonexistent "$TEST/cache/.kvm/$MARKER"
+    ln -s nonexistent "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER"
 
     run_case "Boot: $MARKER symlink" install 0 1
 
-    if [[ -L "$TEST/cache/.kvm/$MARKER" ]] &&
-       [[ "$(readlink "$TEST/cache/.kvm/$MARKER")" == "nonexistent" ]]; then
+    if [[ -L "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER" ]] &&
+       [[ "$(readlink "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER")" == "nonexistent" ]]; then
         echo "PASS - Boot: Pending symlink preserved"
         PASS=$((PASS + 1))
     else
@@ -383,6 +477,7 @@ reset_case
 boot_context
 touch "$TEST/cache-unavailable"
 touch "$TEST/registrations/remote.server.manager.plg"
+touch "$TEST/boot/config/plugins/remote.server.manager/state/server-start.pending"
 run_case "Boot: Existing plugin registration" install 1 0
 
 reset_case
@@ -395,6 +490,7 @@ reset_case
 boot_context
 touch "$TEST/cache-unavailable"
 rm "$TEST/proc/200/cmdline"
+touch "$TEST/boot/config/plugins/remote.server.manager/state/server-start.pending"
 run_case "Boot: Unknown process ancestry" install 1 0
 
 reset_case

@@ -4,7 +4,6 @@ set -euo pipefail
 umask 077
 
 RUNTIME="/run/remote-server-manager"
-BACKEND="/boot/config/kvm/unraid2-control.sh"
 ACTION="${1:-}"
 JOB_ID="${2:-}"
 
@@ -15,7 +14,7 @@ STATE="$RUNTIME/operation.json"
 LOCK="$RUNTIME/worker.lock"
 
 case "$ACTION" in
-    status|start|stop|server_start) ;;
+    server_start) ;;
     *) exit 64 ;;
 esac
 
@@ -111,12 +110,8 @@ printf '[%s] Worker started: %s\n' \
 printf '[%s] Job ID: %s\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" "$JOB_ID" >> "$LOG"
 
-if [[ "$ACTION" == "server_start" ]]; then
-    /bin/bash "$(dirname -- "${BASH_SOURCE[0]}")/server-start.sh" \
-        "$SERVER_ID" >> "$LOG" 2>&1
-else
-    /bin/bash "$BACKEND" "$ACTION" >> "$LOG" 2>&1
-fi
+/bin/bash "$(dirname -- "${BASH_SOURCE[0]}")/server-start.sh" \
+    "$SERVER_ID" >> "$LOG" 2>&1
 
 printf '[%s] Worker completed successfully\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG"

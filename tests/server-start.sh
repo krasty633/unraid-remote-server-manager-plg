@@ -12,22 +12,22 @@ trap 'rm -rf -- "$TEST"' EXIT
 export TEST
 
 mkdir -p \
-    "$TEST/cache" \
+    "$TEST/persistent/secrets" \
+    "$TEST/persistent/state" \
     "$TEST/runtime" \
     "$TEST/scripts/providers" \
     "$TEST/bin"
 
 # Replace all production paths in the isolated worker.
 sed \
-    -e "s|/mnt/cache/.kvm|$TEST/cache|g" \
-    -e "s|/var/lock/unraid2-control.lock|$TEST/management.lock|g" \
+    -e "s|/boot/config/plugins/remote.server.manager|$TEST/persistent|g" \
     -e "s|/run/remote-server-manager|$TEST/runtime|g" \
     -e "s|/usr/bin/php|$TEST/bin/php|g" \
     -e "s|/bin/ping|$TEST/bin/ping|g" \
-    -e 's|mountpoint -q /mnt/cache|true|g' \
+    -e 's|mountpoint -q /boot|mountpoint -q /|g' \
     "$SOURCE/server-start.sh" > "$TEST/scripts/server-start.sh"
 
-touch "$TEST/cache/credentials.conf"
+touch "$TEST/persistent/secrets/credentials.conf"
 
 cat > "$TEST/bin/php" <<'MOCK'
 #!/bin/bash
@@ -71,7 +71,8 @@ kvm_switch_port() {
 }
 
 kvm_verify_port() {
-    [[ "${MOCK_PORT_FAIL:-0}" == 0 ]]
+    [[ "${MOCK_PORT_FAIL:-0}" == 0 &&
+   ! -e "$TEST/port-changed" ]]
 }
 
 kvm_wait_for_atx() {
@@ -87,9 +88,17 @@ kvm_get_atx_state() {
 }
 
 kvm_power_on() {
-    [[ -s "$TEST/cache/server-start.pending" ]] || return 1
+    [[ -s "$TEST/persistent/state/server-start.pending" ]] || return 1
 
     echo "click" >> "$TEST/events"
+
+if [[ "${MOCK_BOOT_LOSS_AFTER_CLICK:-0}" == 1 ]]; then
+    touch "$TEST/boot-unavailable"
+fi
+
+if [[ "${MOCK_PORT_CHANGE_AFTER_CLICK:-0}" == 1 ]]; then
+    touch "$TEST/port-changed"
+fi
 
     [[ "${MOCK_CLICK_FAIL:-0}" == 0 ]] || return 1
 
@@ -100,13 +109,83 @@ kvm_power_on() {
 }
 MOCK
 
-chmod 755 "$TEST/bin/php" "$TEST/bin/ping"
+cat > "$TEST/bin/mountpoint" <<'MOCK'
+#!/bin/bash
+
+[[ "$#" -eq 2 && "$1" == "-q" && "$2" == "/" ]] ||
+    exit 1
+
+[[ ! -e "$TEST/boot-unavailable" ]]
+MOCK
+
+cat > "$TEST/bin/sync" <<'MOCK'
+#!/bin/bash
+echo "sync" >> "$TEST/events"
+
+if [[ "${MOCK_CLEANUP_SYNC_FAIL:-0}" == 1 &&
+      "${2:-}" == "$TEST/persistent/state" ]]; then
+    exit 1
+fi
+[[ "${MOCK_SYNC_FAIL:-0}" == 0 ]] || exit 1
+
+case "${MOCK_SYNC_CHANGE:-none}" in
+    boot)
+        touch "$TEST/boot-unavailable"
+        ;;
+    state)
+        mv "$TEST/persistent/state" \
+            "$TEST/persistent/state.offline"
+        ;;
+    safety)
+        rm -f "$TEST/runtime/power-enabled"
+        ;;
+    port)
+        touch "$TEST/port-changed"
+        ;;
+    network)
+        echo "ONLINE" > "$TEST/network"
+        ;;
+    marker)
+        printf 'invalid-json\n' \
+            > "$TEST/persistent/state/server-start.pending"
+        ;;
+esac
+
+exit 0
+MOCK
+
+chmod 755 "$TEST/bin/"*
+export PATH="$TEST/bin:$PATH"
+
+[[ "$(command -v sync)" == "$TEST/bin/sync" ]]
+[[ "$(command -v mountpoint)" == "$TEST/bin/mountpoint" ]]
 
 WORKER="$TEST/scripts/server-start.sh"
-PENDING="$TEST/cache/server-start.pending"
+PENDING="$TEST/persistent/state/server-start.pending"
+
+echo "=== Isolation Validation ==="
+
+grep -Fxq "PERSISTENT=\"$TEST/persistent\"" "$WORKER"
+grep -Fxq "RUNTIME=\"$TEST/runtime\"" "$WORKER"
+grep -Fxq "LOCK=\"$TEST/runtime/management.lock\"" "$WORKER"
+
+grep -Fq "$TEST/bin/php" "$WORKER"
+grep -Fq "$TEST/bin/ping" "$WORKER"
+
+if grep -En \
+    '/mnt/cache|/mnt/remotes|/boot/config|/run/remote-server-manager|/var/lock/unraid2-control.lock|/usr/local/emhttp/plugins/remote.server.manager' \
+    "$WORKER"
+then
+    echo "FAIL - Production path detected"
+    exit 1
+fi
+
+bash -n "$WORKER"
+
+echo "PASS - Isolated worker environment verified"
 
 reset_mock() {
-    rm -f "$TEST/cache/"*.pending
+    rm -f "$TEST/persistent/state/"*.pending
     touch "$TEST/runtime/power-enabled"
     echo "off" > "$TEST/power"
     echo "UNREACHABLE" > "$TEST/network"
@@ -115,7 +194,13 @@ reset_mock() {
     unset MOCK_PROFILE_FAIL MOCK_SWITCH_FAIL
     unset MOCK_ATX_FAIL MOCK_PORT_FAIL
     unset MOCK_CLICK_FAIL MOCK_BOOT_TIMEOUT
-    unset MOCK_STATUS_FAIL
+    unset MOCK_STATUS_FAIL MOCK_SYNC_FAIL
+    unset MOCK_SYNC_CHANGE MOCK_PORT_CHANGE_AFTER_CLICK
+
+    rm -f "$TEST/port-changed" "$TEST/boot-unavailable"
+
+    unset MOCK_BOOT_LOSS_AFTER_CLICK
+    unset MOCK_CLEANUP_SYNC_FAIL
 }
 
 run_worker() {
@@ -163,16 +248,17 @@ assert_clicks 0
 echo "PASS 03 - Existing pending operation rejected"
 
 reset_mock
-touch "$TEST/cache/unraid2-start.pending"
+ln -s nonexistent "$PENDING"
 expect_failure
 assert_clicks 0
-echo "PASS 04 - Legacy start pending protection"
+echo "PASS 04 - Dangling pending marker rejected"
 
 reset_mock
-touch "$TEST/cache/unraid2-stop.pending"
+rmdir "$TEST/persistent/state"
 expect_failure
 assert_clicks 0
-echo "PASS 05 - Legacy shutdown pending protection"
+mkdir "$TEST/persistent/state"
+echo "PASS 05 - Missing persistent state rejected"
 
 reset_mock
 echo "ONLINE" > "$TEST/network"
@@ -250,7 +336,7 @@ echo "PASS 16 - Concurrent worker rejected"
 
 reset_mock
 (
-    exec 7>"$TEST/management.lock"
+    exec 7>"$TEST/runtime/management.lock"
     flock -n 7
     expect_failure
     assert_clicks 0
@@ -283,4 +369,171 @@ reset_mock
 echo "PASS 19 - Unrelated descriptor cannot bypass worker lock"
 
 echo
-echo "SUCCESS - All 19 server start worker tests passed"
+reset_mock
+mv "$TEST/persistent/state" "$TEST/persistent/state.real"
+ln -s "$TEST/persistent/state.real" "$TEST/persistent/state"
+expect_failure
+assert_clicks 0
+rm "$TEST/persistent/state"
+mv "$TEST/persistent/state.real" "$TEST/persistent/state"
+echo "PASS 20 - Symlinked state directory rejected"
+
+reset_mock
+rm "$TEST/runtime/power-enabled"
+ln -s nonexistent "$TEST/runtime/power-enabled"
+expect_failure
+assert_clicks 0
+rm "$TEST/runtime/power-enabled"
+echo "PASS 21 - Dangling safety switch rejected"
+
+reset_mock
+rm "$TEST/persistent/secrets/credentials.conf"
+expect_failure
+assert_clicks 0
+touch "$TEST/persistent/secrets/credentials.conf"
+echo "PASS 22 - Missing credentials rejected"
+
+echo
+reset_mock
+export MOCK_SYNC_FAIL=1
+
+expect_failure
+assert_clicks 0
+
+grep -Fxq 'sync' "$TEST/events"
+grep -Fq 'Unable to persist pending operation' "$TEST/output"
+
+[[ -s "$PENDING" ]]
+
+unset MOCK_SYNC_FAIL
+
+expect_failure
+assert_clicks 0
+
+echo "PASS 23 - Persistence failure prevents ATX click and retry"
+
+reset_mock
+export MOCK_SYNC_CHANGE=safety
+
+expect_failure
+assert_clicks 0
+[[ -s "$PENDING" ]]
+
+grep -Fq "Power management disabled before power command" \
+    "$TEST/output"
+
+echo "PASS 24 - Safety change during sync prevents power command"
+
+reset_mock
+export MOCK_SYNC_CHANGE=port
+
+expect_failure
+assert_clicks 0
+[[ -s "$PENDING" ]]
+
+grep -Fq "KVM port changed before power command" \
+    "$TEST/output"
+
+echo "PASS 25 - Port change during sync prevents power command"
+
+reset_mock
+export MOCK_SYNC_CHANGE=network
+
+expect_failure
+assert_clicks 0
+[[ -s "$PENDING" ]]
+
+grep -Fq "Network precondition changed before power command" \
+    "$TEST/output"
+
+echo "PASS 26 - Network change during sync prevents power command"
+
+reset_mock
+export MOCK_SYNC_CHANGE=marker
+
+expect_failure
+assert_clicks 0
+[[ -s "$PENDING" ]]
+
+grep -Fq "Pending marker invalid before power command" \
+    "$TEST/output"
+
+echo "PASS 27 - Corrupted pending marker prevents power command"
+
+reset_mock
+export MOCK_PORT_CHANGE_AFTER_CLICK=1
+
+expect_failure
+assert_clicks 1
+[[ -s "$PENDING" ]]
+
+grep -Fq "Final port verification failed" "$TEST/output"
+
+echo "PASS 28 - Port change after click retains pending marker"
+
+echo
+reset_mock
+export MOCK_SYNC_CHANGE=boot
+
+expect_failure
+assert_clicks 0
+[[ -s "$PENDING" ]]
+
+grep -Fq "Boot storage unavailable before power command" \
+    "$TEST/output"
+
+echo "PASS 29 - Boot storage loss prevents power command"
+
+reset_mock
+export MOCK_SYNC_CHANGE=state
+
+expect_failure
+assert_clicks 0
+
+[[ -s "$TEST/persistent/state.offline/server-start.pending" ]]
+
+grep -Fq "Persistent state directory unavailable before power command" \
+    "$TEST/output"
+
+mv "$TEST/persistent/state.offline" \
+    "$TEST/persistent/state"
+
+echo "PASS 30 - State directory loss prevents power command"
+
+reset_mock
+export MOCK_BOOT_LOSS_AFTER_CLICK=1
+
+expect_failure
+assert_clicks 1
+[[ -s "$PENDING" ]]
+
+grep -Fq "Boot storage unavailable during pending cleanup" \
+    "$TEST/output"
+
+echo "PASS 31 - Boot storage loss prevents pending cleanup"
+
+reset_mock
+export MOCK_CLEANUP_SYNC_FAIL=1
+
+expect_failure
+assert_clicks 1
+
+[[ ! -e "$PENDING" ]]
+[[ "$(cat "$TEST/power")" == "on" ]]
+[[ "$(cat "$TEST/network")" == "ONLINE" ]]
+
+grep -Fq "Server boot verified but pending cleanup persistence failed" \
+    "$TEST/output"
+
+unset MOCK_CLEANUP_SYNC_FAIL
+
+expect_failure
+assert_clicks 1
+
+grep -Fq "Start refused - network status: ONLINE" \
+    "$TEST/output"
+
+echo "PASS 32 - Cleanup sync failure reported and repeat click prevented"
+
+echo
+echo "SUCCESS - All 32 server start worker tests passed"

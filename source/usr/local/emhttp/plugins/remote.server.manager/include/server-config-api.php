@@ -8,7 +8,7 @@ require_once __DIR__ . '/local-network.php';
 
 const RSM_BOOT_MOUNT = '/boot';
 
-const RSM_MANAGEMENT_LOCK = '/var/lock/unraid2-control.lock';
+const RSM_MANAGEMENT_LOCK = RSM_RUNTIME . '/management.lock';
 
 class RegistryConflict extends RuntimeException {}
 class RegistryBlocked extends RuntimeException {}

@@ -6,7 +6,7 @@ umask 077
 RUNTIME="/run/remote-server-manager"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKER="$SCRIPT_DIR/worker.sh"
-VALIDATOR="$SCRIPT_DIR/validate-power.php"
+STATE_DIR="/boot/config/plugins/remote.server.manager/state"
 PROFILE="$SCRIPT_DIR/start-profile.php"
 REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"
 POWER_ENABLE="$RUNTIME/power-enabled"
@@ -16,58 +16,37 @@ REVISION="${3:-}"
 
 source "$SCRIPT_DIR/history.sh"
 
-case "$ACTION" in
-    status|start|stop)
-        [[ $# -eq 1 ]] || exit 64
-        ;;
-    server_start)
-        [[ $# -eq 3 ]] || exit 64
-        [[ "$REVISION" =~ ^[a-f0-9]{64}$ ]] || exit 64
-        [[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] ||
-            exit 64
-        ;;
-    *)
-        exit 64
-        ;;
-esac
+[[ "$ACTION" == "server_start" ]] || exit 64
+[[ $# -eq 3 ]] || exit 64
+[[ "$REVISION" =~ ^[a-f0-9]{64}$ ]] || exit 64
+[[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 64
 
 install -d -m 700 "$RUNTIME"
 
 exec 9>"$RUNTIME/worker.lock"
 flock -n 9 || exit 75
 
-if [[ "$ACTION" == "server_start" ]]; then
-    [[ -r "$REVISION_VALIDATOR" ]] || exit 69
+[[ -r "$REVISION_VALIDATOR" ]] || exit 69
 
-    /usr/bin/php -d auto_prepend_file= \
-        "$REVISION_VALIDATOR" "$REVISION" || exit $?
-fi
+/usr/bin/php -d auto_prepend_file= \
+    "$REVISION_VALIDATOR" "$REVISION" || exit $?
 
-if [[ "$ACTION" != "status" ]]; then
-    [[ -f "$POWER_ENABLE" ]] || exit 77
+[[ -f "$POWER_ENABLE" && ! -L "$POWER_ENABLE" ]] || exit 77
 
-    if [[ -e /mnt/cache/.kvm/server-start.pending ]]; then
-        exit 76
-    fi
+mountpoint -q /boot || exit 69
 
-    if [[ "$ACTION" == "server_start" ]]; then
-        [[ -r "$PROFILE" ]] || exit 69
+[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
+   -r "$STATE_DIR" && -x "$STATE_DIR" ]] || exit 69
 
-        /usr/bin/php -d auto_prepend_file= \
-            "$PROFILE" "$SERVER_ID" >/dev/null 2>&1 ||
-            exit 76
+PENDING="$STATE_DIR/server-start.pending"
 
-        [[ ! -e /mnt/cache/.kvm/unraid2-start.pending ]] ||
-            exit 76
+[[ ! -e "$PENDING" && ! -L "$PENDING" ]] || exit 76
 
-        [[ ! -e /mnt/cache/.kvm/unraid2-stop.pending ]] ||
-            exit 76
-    else
-        [[ -r "$VALIDATOR" ]] || exit 69
+[[ -r "$PROFILE" ]] || exit 69
 
-        /usr/bin/php "$VALIDATOR" "$ACTION" || exit 76
-    fi
-fi
+/usr/bin/php -d auto_prepend_file= \
+    "$PROFILE" "$SERVER_ID" >/dev/null 2>&1 ||
+    exit 76
 
 [[ -r "$WORKER" ]] || exit 69
 

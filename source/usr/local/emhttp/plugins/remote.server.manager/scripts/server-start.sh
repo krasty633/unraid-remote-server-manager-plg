@@ -3,11 +3,12 @@
 set -euo pipefail
 umask 077
 
-BASE="/mnt/cache/.kvm"
-CONFIG="$BASE/credentials.conf"
-LOCK="/var/lock/unraid2-control.lock"
+PERSISTENT="/boot/config/plugins/remote.server.manager"
+CONFIG="$PERSISTENT/secrets/credentials.conf"
+LOCK="/run/remote-server-manager/management.lock"
 RUNTIME="/run/remote-server-manager"
-PENDING="$BASE/server-start.pending"
+STATE_DIR="$PERSISTENT/state"
+PENDING="$STATE_DIR/server-start.pending"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -38,11 +39,15 @@ network_status() {
 [[ $# -eq 1 ]] || exit 64
 [[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 64
 
-mountpoint -q /mnt/cache ||
-    die "Cache storage unavailable"
+mountpoint -q /boot ||
+    die "Boot storage unavailable"
 
-[[ -r "$CONFIG" ]] ||
+[[ -f "$CONFIG" && -r "$CONFIG" && ! -L "$CONFIG" ]] ||
     die "KVM configuration unavailable"
+
+[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
+   -r "$STATE_DIR" && -w "$STATE_DIR" && -x "$STATE_DIR" ]] ||
+    die "Persistent state directory unavailable"
 
 install -d -m 700 "$RUNTIME"
 
@@ -59,17 +64,11 @@ fi
 exec 9>"$LOCK"
 flock -n 9 || exit 75
 
-[[ -f "$RUNTIME/power-enabled" ]] ||
+[[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
     die "Power management disabled"
 
-for MARKER in \
-    "$PENDING" \
-    "$BASE/unraid2-start.pending" \
-    "$BASE/unraid2-stop.pending"
-do
-    [[ ! -e "$MARKER" ]] ||
-        die "Unresolved power operation exists"
-done
+[[ ! -e "$PENDING" && ! -L "$PENDING" ]] ||
+    die "Unresolved power operation exists"
 
 source "$CONFIG"
 source "$SCRIPT_DIR/providers/glinet-kvm.sh"
@@ -118,7 +117,7 @@ jq -e '.power == "off"' <<< "$STATE" >/dev/null ||
 [[ "$(network_status)" == "UNREACHABLE" ]] ||
     die "Network precondition changed"
 
-[[ -f "$RUNTIME/power-enabled" ]] ||
+[[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
     die "Power management disabled"
 
 kvm_verify_port "$PORT" "$PORT_ID" ||
@@ -144,7 +143,41 @@ kvm_verify_port "$PORT" "$PORT_ID" ||
     ' > "$PENDING"
 ) || die "Unable to reserve pending operation"
 
-sync
+sync -f "$PENDING" ||
+    die "Unable to persist pending operation"
+
+# Revalidate critical preconditions after persistent storage sync.
+mountpoint -q /boot ||
+    die "Boot storage unavailable before power command"
+
+[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
+   -r "$STATE_DIR" && -w "$STATE_DIR" && -x "$STATE_DIR" ]] ||
+    die "Persistent state directory unavailable before power command"
+
+[[ -f "$PENDING" && -s "$PENDING" && ! -L "$PENDING" ]] ||
+    die "Pending marker unavailable before power command"
+
+jq -e \
+    --arg id "$SERVER_ID" \
+    --arg ip "$TARGET_IP" \
+    --argjson port "$PORT" \
+    --arg port_id "$PORT_ID" '
+    .server_id == $id and
+    .management_ip == $ip and
+    .port == $port and
+    .port_id == $port_id and
+    (.started_at | type == "number")
+' "$PENDING" >/dev/null ||
+    die "Pending marker invalid before power command"
+
+[[ "$(network_status)" == "UNREACHABLE" ]] ||
+    die "Network precondition changed before power command"
+
+kvm_verify_port "$PORT" "$PORT_ID" ||
+    die "KVM port changed before power command"
+
+[[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
+    die "Power management disabled before power command"
 
 log "Sending single ATX power command"
 
@@ -174,8 +207,20 @@ while (( SECONDS < DEADLINE )); do
         kvm_verify_port "$PORT" "$PORT_ID" ||
             die "Final port verification failed"
 
-        rm -- "$PENDING"
-        sync
+        mountpoint -q /boot ||
+            die "Boot storage unavailable during pending cleanup"
+
+        [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" ]] ||
+            die "Persistent state directory unavailable during cleanup"
+
+        [[ -f "$PENDING" && ! -L "$PENDING" ]] ||
+            die "Pending marker unavailable during cleanup"
+
+        rm -- "$PENDING" ||
+            die "Unable to remove pending marker"
+
+        sync -f "$STATE_DIR" ||
+            die "Server boot verified but pending cleanup persistence failed"
 
         log "SUCCESS - Server powered on"
         exit 0

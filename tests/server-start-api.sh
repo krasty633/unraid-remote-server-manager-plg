@@ -13,14 +13,34 @@ export TEST
 REVISION="1111111111111111111111111111111111111111111111111111111111111111"
 export REVISION
 
-mkdir -p "$TEST/runtime"
+mkdir -p "$TEST/runtime" "$TEST/state"
 
-cp -a "$SOURCE/." "$TEST/"
+cp "$SOURCE/jobs.php" "$TEST/jobs.php"
 
 sed -i \
     -e "s|/run/remote-server-manager|$TEST/runtime|g" \
     -e "s|/usr/local/emhttp/plugins/remote.server.manager/scripts/launcher.sh|$TEST/mock-launcher.sh|g" \
+    -e "s|/boot/config/plugins/remote.server.manager/state|$TEST/state|g" \
+    -e "s|'/boot'|'/'|g" \
     "$TEST/jobs.php"
+
+echo "=== Isolation Validation ==="
+
+grep -Fq "string \$directory = '$TEST/state'" \
+    "$TEST/jobs.php"
+
+grep -Fq "string \$mountpoint = '/'" \
+    "$TEST/jobs.php"
+
+if grep -En \
+    '/boot|/mnt/cache|/mnt/remotes|/run/remote-server-manager|/usr/local/emhttp/plugins' \
+    "$TEST/jobs.php"
+then
+    echo "FAIL - Production path detected"
+    exit 1
+fi
+
+echo "PASS - Persistent state isolation verified"
 
 grep -F "const RSM_RUNTIME = '$TEST/runtime';" \
     "$TEST/jobs.php" >/dev/null

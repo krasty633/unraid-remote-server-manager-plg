@@ -11,7 +11,7 @@ trap 'rm -rf -- "$TEST"' EXIT
 
 export TEST
 
-mkdir -p "$TEST/runtime" "$TEST/cache"
+mkdir -p "$TEST/runtime" "$TEST/state"
 
 RUNTIME="$TEST/runtime"
 STATE="$RUNTIME/operation.json"
@@ -20,8 +20,8 @@ HISTORY="$RUNTIME/last-power.json"
 for SCRIPT in launcher worker history; do
     sed \
         -e "s|/run/remote-server-manager|$RUNTIME|g" \
-        -e "s|/mnt/cache/.kvm|$TEST/cache|g" \
-        -e "s|/boot/config/kvm/unraid2-control.sh|$TEST/legacy.sh|g" \
+        -e "s|/boot/config/plugins/remote.server.manager/state|$TEST/state|g" \
+        -e 's|mountpoint -q /boot|mountpoint -q /|' \
         "$SOURCE/$SCRIPT.sh" > "$TEST/$SCRIPT.sh"
 done
 
@@ -95,12 +95,29 @@ fi
 echo "SUCCESS - Simulated server boot"
 MOCK
 
-cat > "$TEST/legacy.sh" <<'MOCK'
-#!/bin/bash
+echo "=== Isolation Validation ==="
 
-[[ "$1" == "status" ]] || exit 64
-echo "SUCCESS - Simulated legacy status"
-MOCK
+grep -Fxq "STATE_DIR=\"$TEST/state\"" "$TEST/launcher.sh"
+
+grep -Fxq "RUNTIME=\"$RUNTIME\"" "$TEST/launcher.sh"
+grep -Fxq "RUNTIME=\"$RUNTIME\"" "$TEST/worker.sh"
+
+if grep -En \
+    '/mnt/cache|/mnt/remotes|/boot/config|/run/remote-server-manager|/var/lock/unraid2-control.lock|/usr/local/emhttp/plugins/remote.server.manager' \
+    "$TEST/launcher.sh" \
+    "$TEST/worker.sh" \
+    "$TEST/history.sh" \
+    "$TEST/include/servers.php"
+then
+    echo "FAIL - Production path detected"
+    exit 1
+fi
+
+bash -n "$TEST/launcher.sh"
+bash -n "$TEST/worker.sh"
+bash -n "$TEST/history.sh"
+
+echo "PASS - Isolated job environment verified"
 
 chmod 755 "$TEST/"*.sh
 
@@ -248,18 +265,17 @@ cmp "$RUNTIME/operation.log" "$TEST/log-before.txt"
 
 echo "PASS - Stale revision preserves existing job and history"
 
-launch status >/dev/null
-wait_for_completion
+expect_exit 64 status
+expect_exit 64 start
+expect_exit 64 stop
 
 cmp "$HISTORY" "$TEST/history-before.json"
+cmp "$STATE" "$TEST/state-before.json"
+cmp "$RUNTIME/operation.log" "$TEST/log-before.txt"
 
-jq -e '
-    .action == "status" and
-    .status == "completed" and
-    (has("server_id") | not)
-' "$STATE" >/dev/null
+[[ ! -e "$TEST/worker-running" ]]
 
-echo "PASS 07 - Legacy status preserves power history"
+echo "PASS 07 - Legacy operations rejected without state changes"
 
 export MOCK_START_FAIL=1
 
@@ -301,23 +317,43 @@ echo "PASS 12 - Invalid server ID rejected"
 expect_exit 64 server_start "" "$REVISION"
 echo "PASS 13 - Missing server ID rejected"
 
-touch "$TEST/cache/server-start.pending"
+touch "$TEST/state/server-start.pending"
 expect_exit 76 server_start test-server "$REVISION"
-rm "$TEST/cache/server-start.pending"
+rm "$TEST/state/server-start.pending"
 
 echo "PASS 14 - Global pending protection"
 
-touch "$TEST/cache/unraid2-start.pending"
+ln -s nonexistent "$TEST/state/server-start.pending"
 expect_exit 76 server_start test-server "$REVISION"
-rm "$TEST/cache/unraid2-start.pending"
+rm "$TEST/state/server-start.pending"
 
-echo "PASS 15 - Legacy start pending protection"
+echo "PASS 15 - Dangling pending marker rejected"
 
-touch "$TEST/cache/unraid2-stop.pending"
-expect_exit 76 server_start test-server "$REVISION"
-rm "$TEST/cache/unraid2-stop.pending"
+rmdir "$TEST/state"
+expect_exit 69 server_start test-server "$REVISION"
+mkdir "$TEST/state"
 
-echo "PASS 16 - Legacy shutdown pending protection"
+echo "PASS 16 - Missing persistent state rejected"
+
+mv "$TEST/state" "$TEST/state.real"
+ln -s "$TEST/state.real" "$TEST/state"
+
+expect_exit 69 server_start test-server "$REVISION"
+
+rm "$TEST/state"
+mv "$TEST/state.real" "$TEST/state"
+
+echo "PASS 17 - Symlinked state directory rejected"
+
+rm "$RUNTIME/power-enabled"
+ln -s nonexistent "$RUNTIME/power-enabled"
+
+expect_exit 77 server_start test-server "$REVISION"
+
+rm "$RUNTIME/power-enabled"
+touch "$RUNTIME/power-enabled"
+
+echo "PASS 18 - Dangling safety switch rejected"
 
 echo
-echo "SUCCESS - All 24 asynchronous start job tests passed"
+echo "SUCCESS - All 26 asynchronous start job tests passed"

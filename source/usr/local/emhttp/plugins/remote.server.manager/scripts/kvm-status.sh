@@ -3,14 +3,16 @@
 set -euo pipefail
 umask 077
 
-BASE="/mnt/cache/.kvm"
-CONFIG="$BASE/credentials.conf"
-LOCK="/var/lock/unraid2-control.lock"
+PERSISTENT="/boot/config/plugins/remote.server.manager"
+CONFIG="$PERSISTENT/secrets/credentials.conf"
+LOCK="/run/remote-server-manager/management.lock"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-mountpoint -q /mnt/cache || exit 69
-[[ -r "$CONFIG" ]] || exit 69
+mountpoint -q /boot || exit 69
+[[ -f "$CONFIG" && -r "$CONFIG" && ! -L "$CONFIG" ]] || exit 69
+
+install -d -m 700 /run/remote-server-manager
 
 exec 9>"$LOCK"
 flock -n 9 || exit 75

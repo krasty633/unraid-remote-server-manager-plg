@@ -6,7 +6,7 @@ umask 022
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 NAME="remote.server.manager"
-VERSION="0.5.1_dev"
+VERSION="0.6.0_dev"
 ARCH="noarch"
 BUILD="1"
 
@@ -43,20 +43,31 @@ grep -Fq "Version ${VERSION//_/-}" \
 echo
 echo "=== Package Safety Validation ==="
 
-if find "$STAGE" -type l -print | grep -q .; then
-    echo "ERROR - Unexpected symbolic link"
+UNEXPECTED=$(find "$STAGE" -type l -print -quit)
+
+if [[ -n "$UNEXPECTED" ]]; then
+    echo "ERROR - Unexpected symbolic link: $UNEXPECTED"
     exit 1
 fi
 
-if find "$STAGE" -type f \
+UNEXPECTED=$(find "$STAGE" -type f \
     ! -name '*.page' \
     ! -name '*.php' \
     ! -name '*.js' \
     ! -name '*.css' \
     ! -name 'README.md' \
     ! -name '*.sh' \
-    -print | grep -q .; then
-    echo "ERROR - Unexpected file type"
+    -print -quit)
+
+if [[ -n "$UNEXPECTED" ]]; then
+    echo "ERROR - Unexpected file type: $UNEXPECTED"
+    exit 1
+fi
+
+UNEXPECTED=$(find "$STAGE" ! -type d ! -type f -print -quit)
+
+if [[ -n "$UNEXPECTED" ]]; then
+    echo "ERROR - Unexpected special file: $UNEXPECTED"
     exit 1
 fi
 

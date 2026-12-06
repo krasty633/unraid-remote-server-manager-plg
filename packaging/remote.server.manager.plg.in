@@ -10,11 +10,13 @@
 
 <CHANGES>
 ### @VERSION@
-- Native Unraid plugin packaging.
-- Offline installation and boot persistence.
-- SHA256 package integrity validation.
-- Protected installation and removal lifecycle.
-- Preserve persistent server configuration.
+- Remove disk pool dependencies.
+- Store KVM credentials on persistent boot storage.
+- Persist pending power operations on boot storage.
+- Consolidate runtime management locks.
+- Remove legacy server-specific power operations.
+- Preserve native offline installation and boot persistence.
+- Preserve persistent configuration during removal.
 </CHANGES>
 
 <FILE Run="/bin/bash">
@@ -27,8 +29,10 @@ PACKAGE="/boot/config/plugins/$NAME/@PACKAGE@"
 CHECKSUM="@SHA256@"
 
 RUNTIME="/run/remote-server-manager"
-CONTROL_LOCK="/var/lock/unraid2-control.lock"
-CACHE="/mnt/cache/.kvm"
+CONTROL_LOCK="$RUNTIME/management.lock"
+PERSISTENT="/boot/config/plugins/$NAME"
+STATE_DIR="$PERSISTENT/state"
+PENDING="$STATE_DIR/server-start.pending"
 PLUGIN="/usr/local/emhttp/plugins/$NAME"
 
 fail() {
@@ -99,14 +103,31 @@ if is_boot_install; then
 else
     echo "Installation context: LIVE"
 
-    mountpoint -q /mnt/cache ||
-        fail "Cannot verify pending operations during live installation"
-
-    for marker in server-start.pending unraid2-start.pending unraid2-stop.pending; do
-        if [[ -e "$CACHE/$marker" || -L "$CACHE/$marker" ]]; then
-            fail "Unresolved power operation: $marker"
+    for record in /var/log/packages/"$NAME"-*; do
+        if [[ -e "$record" || -L "$record" ]]; then
+            [[ "${record##*/}" == "@PACKAGE_ID@" ]] ||
+                fail "Installed package requires controlled removal before installation"
         fi
     done
+
+    if [[ -e "$PLUGIN" || -L "$PLUGIN" ]]; then
+        [[ -d "$PLUGIN" && ! -L "$PLUGIN" &&
+           -f "$PLUGIN/RemoteServerManager.page" &&
+           ! -L "$PLUGIN/RemoteServerManager.page" ]] ||
+            fail "Existing plugin installation cannot be verified"
+
+        grep -Fq "Version @VERSION@" \
+            "$PLUGIN/RemoteServerManager.page" ||
+            fail "Installed version requires controlled removal before installation"
+    fi
+
+    [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
+       -r "$STATE_DIR" && -x "$STATE_DIR" ]] ||
+        fail "Persistent state directory unavailable"
+
+    if [[ -e "$PENDING" || -L "$PENDING" ]]; then
+        fail "Unresolved power operation: server-start.pending"
+    fi
 fi
 
 [[ -f "$PACKAGE" && ! -L "$PACKAGE" ]] ||
@@ -166,8 +187,10 @@ NAME="remote.server.manager"
 PACKAGE="@PACKAGE_ID@"
 
 RUNTIME="/run/remote-server-manager"
-CONTROL_LOCK="/var/lock/unraid2-control.lock"
-CACHE="/mnt/cache/.kvm"
+CONTROL_LOCK="$RUNTIME/management.lock"
+PERSISTENT="/boot/config/plugins/$NAME"
+STATE_DIR="$PERSISTENT/state"
+PENDING="$STATE_DIR/server-start.pending"
 
 fail() {
     echo "ERROR - $*" >&2
@@ -189,14 +212,13 @@ exec 9>>"$CONTROL_LOCK"
 flock -n 9 ||
     fail "KVM operation in progress"
 
-mountpoint -q /mnt/cache ||
-    fail "Cannot verify pending power operations"
+[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
+   -r "$STATE_DIR" && -x "$STATE_DIR" ]] ||
+    fail "Persistent state directory unavailable"
 
-for marker in server-start.pending unraid2-start.pending unraid2-stop.pending; do
-    if [[ -e "$CACHE/$marker" || -L "$CACHE/$marker" ]]; then
-        fail "Unresolved power operation: $marker"
-    fi
-done
+if [[ -e "$PENDING" || -L "$PENDING" ]]; then
+    fail "Unresolved power operation: server-start.pending"
+fi
 
 if [[ -e "$RUNTIME/power-enabled" || -L "$RUNTIME/power-enabled" ]]; then
     fail "Disable power management before modifying the plugin"

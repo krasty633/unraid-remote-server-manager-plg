@@ -8,7 +8,7 @@ SOURCE="$ROOT/source/usr/local/emhttp/plugins/remote.server.manager/include"
 TEST="$(mktemp -d /tmp/rsm-config-safety.XXXXXX)"
 trap 'rm -rf -- "$TEST"' EXIT
 
-mkdir -p "$TEST/runtime" "$TEST/cache"
+mkdir -p "$TEST/runtime" "$TEST/state"
 cp -a "$SOURCE" "$TEST/include"
 
 # Simulate local IPv4 addresses in the isolated copy.
@@ -35,13 +35,11 @@ grep -Fq "const RSM_BOOT_MOUNT = '/';" \
 # Isolate all relevant production paths.
 sed -i \
     -e "s|/run/remote-server-manager|$TEST/runtime|g" \
-    -e "s|/mnt/cache/.kvm|$TEST/cache|g" \
-    -e "s|'/mnt/cache'|'/'|g" \
+    -e "s|/boot/config/plugins/remote.server.manager/state|$TEST/state|g" \
+    -e "s|'/boot'|'/'|g" \
+    -e "s|/usr/local/emhttp/plugins/remote.server.manager/scripts/launcher.sh|$TEST/disabled-launcher.sh|g" \
     "$TEST/include/jobs.php"
 
-sed -i \
-    "s|/var/lock/unraid2-control.lock|$TEST/management.lock|g" \
-    "$TEST/include/server-config-api.php"
 
 sed -i \
     "s|/boot/config/plugins/remote.server.manager/servers.json|$TEST/servers.json|g" \
@@ -49,12 +47,19 @@ sed -i \
 
 # Verify isolation before executing PHP.
 grep -Fq "$TEST/runtime" "$TEST/include/jobs.php"
-grep -Fq "$TEST/cache" "$TEST/include/jobs.php"
-grep -Fq "$TEST/management.lock" "$TEST/include/server-config-api.php"
+grep -Fq "$TEST/state" "$TEST/include/jobs.php"
+grep -Fq "RSM_RUNTIME . '/management.lock'" \
+    "$TEST/include/server-config-api.php"
+
+grep -Fq "$TEST/disabled-launcher.sh" \
+    "$TEST/include/jobs.php"
+
+grep -Fq "string \$mountpoint = '/'" \
+    "$TEST/include/jobs.php"
 grep -Fq "$TEST/servers.json" "$TEST/include/servers.php"
 
 if grep -Eq \
-    '/run/remote-server-manager|/mnt/cache|/var/lock/unraid2-control.lock|/boot/config/plugins/remote.server.manager/servers.json' \
+    '/run/remote-server-manager|/mnt/cache|/var/lock/unraid2-control.lock|/boot/config|/usr/local/emhttp/plugins/remote.server.manager' \
     "$TEST/include/jobs.php" \
     "$TEST/include/server-config-api.php" \
     "$TEST/include/servers.php"
@@ -206,28 +211,45 @@ check "Power management enabled" \
 
 rm "$TEST/runtime/power-enabled"
 
+ln -s nonexistent "$TEST/runtime/power-enabled"
+
+check "Dangling safety switch blocks configuration" \
+    "$(request "$SAVE")" 409
+
+rm "$TEST/runtime/power-enabled"
+
 echo
 echo "=== Pending Operations ==="
 
-for MARKER in \
-    server-start.pending \
-    unraid2-start.pending \
-    unraid2-stop.pending
-do
-    touch "$TEST/cache/$MARKER"
+touch "$TEST/state/server-start.pending"
 
-    check "Pending marker: $MARKER" \
-        "$(request "$SAVE")" 409
+check "Pending operation blocks configuration" \
+    "$(request "$SAVE")" 409
 
-    rm "$TEST/cache/$MARKER"
-done
+rm "$TEST/state/server-start.pending"
 
-ln -s "$TEST/missing" "$TEST/cache/server-start.pending"
+mkdir "$TEST/state/server-start.pending"
+
+check "Directory pending marker blocks configuration" \
+    "$(request "$SAVE")" 409
+
+rmdir "$TEST/state/server-start.pending"
+
+mv "$TEST/state" "$TEST/state.real"
+ln -s "$TEST/state.real" "$TEST/state"
+
+check "Symlinked state directory blocks configuration" \
+    "$(request "$SAVE")" 409
+
+rm "$TEST/state"
+mv "$TEST/state.real" "$TEST/state"
+
+ln -s "$TEST/missing" "$TEST/state/server-start.pending"
 
 check "Dangling pending marker" \
     "$(request "$SAVE")" 409
 
-rm "$TEST/cache/server-start.pending"
+rm "$TEST/state/server-start.pending"
 
 echo
 echo "=== Locking ==="
@@ -243,7 +265,7 @@ echo "=== Locking ==="
 PASSED=$((PASSED + 1))
 
 (
-    exec 9>"$TEST/management.lock"
+    exec 9>"$TEST/runtime/management.lock"
     flock -n 9
 
     check "Management lock occupied" \
@@ -255,12 +277,12 @@ PASSED=$((PASSED + 1))
 echo
 echo "=== Storage Availability ==="
 
-mv "$TEST/cache" "$TEST/cache.offline"
+mv "$TEST/state" "$TEST/state.offline"
 
 check "Pending storage unavailable" \
     "$(request "$SAVE")" 409
 
-mv "$TEST/cache.offline" "$TEST/cache"
+mv "$TEST/state.offline" "$TEST/state"
 
 # Simulate unavailable Boot Storage using a non-mountpoint.
 mkdir "$TEST/boot"

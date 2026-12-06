@@ -105,4 +105,51 @@ echo "PASS - Runtime data preserved"
 echo "PASS - Temporary archive cleaned up"
 
 echo
-echo "SUCCESS - All 3 history edge case tests passed"
+echo "=== Test 4 - Missing Server ID ==="
+
+rmdir "$RUNTIME/last-power.json"
+
+create_job
+archive_power_operation "$RUNTIME"
+
+HISTORY_BEFORE=$(sha256sum "$RUNTIME/last-power.json")
+
+jq '.action = "server_start" | del(.server_id)' \
+    "$RUNTIME/operation.json" > "$RUNTIME/job.tmp"
+
+mv "$RUNTIME/job.tmp" "$RUNTIME/operation.json"
+
+RC=0
+archive_power_operation "$RUNTIME" 2>/dev/null || RC=$?
+
+[[ "$RC" -ne 0 ]]
+[[ "$HISTORY_BEFORE" == "$(sha256sum "$RUNTIME/last-power.json")" ]]
+
+echo "PASS - Missing server ID rejected"
+echo "PASS - Existing history preserved"
+
+echo
+echo "=== Test 5 - Invalid Server ID ==="
+
+jq '.server_id = "../invalid-server"' \
+    "$RUNTIME/operation.json" > "$RUNTIME/job.tmp"
+
+mv "$RUNTIME/job.tmp" "$RUNTIME/operation.json"
+
+RC=0
+archive_power_operation "$RUNTIME" 2>/dev/null || RC=$?
+
+[[ "$RC" -ne 0 ]]
+[[ "$HISTORY_BEFORE" == "$(sha256sum "$RUNTIME/last-power.json")" ]]
+
+echo "PASS - Invalid server ID rejected"
+echo "PASS - Existing history preserved"
+
+echo
+echo "=== Test Summary ==="
+echo "Passed: 5"
+echo "Failed: 0"
+echo "Total:  5"
+
+echo
+echo "SUCCESS - All 5 history edge case tests passed"

@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 077
 
-BASE="/mnt/cache/.kvm"
-CONFIG="$BASE/credentials.conf"
-LOCK="/var/lock/unraid2-control.lock"
+PERSISTENT="/boot/config/plugins/remote.server.manager"
+CONFIG="$PERSISTENT/secrets/credentials.conf"
+LOCK="/run/remote-server-manager/management.lock"
 RUNTIME="/run/remote-server-manager"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,8 +21,15 @@ REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"
 (( PORT <= 255 )) || exit 64
 [[ "$PORT_ID" =~ ^[1-9][0-9]*\.[1-9][0-9]*$ ]] || exit 64
 
-mountpoint -q /mnt/cache || exit 69
-[[ -r "$CONFIG" ]] || exit 69
+mountpoint -q /boot || exit 69
+[[ -f "$CONFIG" && -r "$CONFIG" && ! -L "$CONFIG" ]] || exit 69
+
+STATE_DIR="$PERSISTENT/state"
+
+[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
+   -r "$STATE_DIR" && -x "$STATE_DIR" ]] || exit 69
+
+PENDING="$STATE_DIR/server-start.pending"
 
 install -d -m 700 "$RUNTIME"
 
@@ -37,19 +44,13 @@ flock -n 9 || exit 75
 /usr/bin/php -d auto_prepend_file= \
     "$REVISION_VALIDATOR" "$REVISION" || exit $?
 
-if [[ -e "$RUNTIME/power-enabled" ]]; then
+if [[ -e "$RUNTIME/power-enabled" || -L "$RUNTIME/power-enabled" ]]; then
     echo "ERROR - Disable power management before switching" >&2
     exit 77
 fi
 
-if [[ -e "$BASE/server-start.pending" ]]; then
+if [[ -e "$PENDING" || -L "$PENDING" ]]; then
     echo "ERROR - Unresolved server start operation" >&2
-    exit 76
-fi
-
-if [[ -e "$BASE/unraid2-start.pending" ||
-      -e "$BASE/unraid2-stop.pending" ]]; then
-    echo "ERROR - Pending power operation detected" >&2
     exit 76
 fi
 

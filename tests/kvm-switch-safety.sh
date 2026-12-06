@@ -15,15 +15,15 @@ mkdir -p \
     "$TEST/scripts/providers" \
     "$TEST/include" \
     "$TEST/runtime" \
-    "$TEST/cache"
+    "$TEST/persistent/secrets" \
+    "$TEST/persistent/state"
 
 echo "=== Prepare Isolated Environment ==="
 
 sed \
-    -e "s|/mnt/cache/.kvm|$TEST/cache|g" \
-    -e "s|/var/lock/unraid2-control.lock|$TEST/control.lock|g" \
+    -e "s|/boot/config/plugins/remote.server.manager|$TEST/persistent|g" \
     -e "s|/run/remote-server-manager|$TEST/runtime|g" \
-    -e 's|mountpoint -q /mnt/cache|mountpoint -q /|' \
+    -e 's|mountpoint -q /boot|mountpoint -q /|' \
     "$SOURCE/scripts/kvm-switch.sh" \
     > "$TEST/scripts/kvm-switch.sh"
 
@@ -40,7 +40,7 @@ cp "$REPO/tests/fixtures/servers.json" \
 
 cp "$TEST/servers.json" "$TEST/servers.original"
 
-cat > "$TEST/cache/credentials.conf" <<'CONFIG'
+cat > "$TEST/persistent/secrets/credentials.conf" <<'CONFIG'
 KVM_URL="https://mock.invalid"
 KVM_USER="mock"
 KVM_PASSWORD="mock"
@@ -49,13 +49,13 @@ CONFIG
 cat > "$TEST/scripts/providers/glinet-kvm.sh" <<'MOCK'
 kvm_login() {
     [[ "/proc/$$/fd/8" -ef "$TEST/runtime/worker.lock" ]]
-    [[ "/proc/$$/fd/9" -ef "$TEST/control.lock" ]]
+    [[ "/proc/$$/fd/9" -ef "$TEST/runtime/management.lock" ]]
 
     local RC=0
     flock -s -n -E 99 "$TEST/runtime/worker.lock" true || RC=$?
     [[ "$RC" -eq 99 ]] || return 1
     RC=0
-    flock -s -n -E 99 "$TEST/control.lock" true || RC=$?
+    flock -s -n -E 99 "$TEST/runtime/management.lock" true || RC=$?
     [[ "$RC" -eq 99 ]] || return 1
 
     echo "login" >> "$TEST/events"
@@ -77,10 +77,10 @@ MOCK
 echo
 echo "=== Isolation Validation ==="
 
-grep -Fxq "BASE=\"$TEST/cache\"" \
+grep -Fxq "PERSISTENT=\"$TEST/persistent\"" \
     "$TEST/scripts/kvm-switch.sh"
 
-grep -Fxq "LOCK=\"$TEST/control.lock\"" \
+grep -Fxq "LOCK=\"$TEST/runtime/management.lock\"" \
     "$TEST/scripts/kvm-switch.sh"
 
 grep -Fxq "RUNTIME=\"$TEST/runtime\"" \
@@ -166,7 +166,7 @@ pass "Stale revision rejected before provider login"
 pass "Worker lock checked before revision"
 
 (
-    exec 7>"$TEST/control.lock"
+    exec 7>"$TEST/runtime/management.lock"
     flock -n 7
 
     expect_exit 75 2 1.3 "$STALE"
@@ -201,19 +201,44 @@ pass "Power safety switch enforced"
 
 rm "$TEST/runtime/power-enabled"
 
-for MARKER in \
-    server-start.pending \
-    unraid2-start.pending \
-    unraid2-stop.pending
-do
-    touch "$TEST/cache/$MARKER"
+PENDING="$TEST/persistent/state/server-start.pending"
 
-    expect_exit 76 2 1.3 "$REVISION"
+touch "$PENDING"
+expect_exit 76 2 1.3 "$REVISION"
+rm "$PENDING"
+pass "Pending operation rejected"
 
-    rm "$TEST/cache/$MARKER"
+ln -s nonexistent "$PENDING"
+expect_exit 76 2 1.3 "$REVISION"
+rm "$PENDING"
+pass "Dangling pending symlink rejected"
 
-    pass "Pending protection: $MARKER"
-done
+rmdir "$TEST/persistent/state"
+expect_exit 69 2 1.3 "$REVISION"
+mkdir "$TEST/persistent/state"
+pass "Missing persistent state rejected"
+
+ln -s nonexistent "$TEST/runtime/power-enabled"
+expect_exit 77 2 1.3 "$REVISION"
+rm "$TEST/runtime/power-enabled"
+pass "Dangling safety switch rejected"
+
+mv "$TEST/persistent/state" "$TEST/persistent/state-real"
+ln -s "$TEST/persistent/state-real" "$TEST/persistent/state"
+expect_exit 69 2 1.3 "$REVISION"
+rm "$TEST/persistent/state"
+mv "$TEST/persistent/state-real" "$TEST/persistent/state"
+pass "Symlinked persistent state rejected"
+
+mv "$TEST/persistent/secrets/credentials.conf" \
+    "$TEST/persistent/secrets/credentials.bak"
+
+expect_exit 69 2 1.3 "$REVISION"
+
+mv "$TEST/persistent/secrets/credentials.bak" \
+    "$TEST/persistent/secrets/credentials.conf"
+
+pass "Missing credentials rejected"
 
 expect_exit 0 2 1.3 "$REVISION"
 
@@ -234,7 +259,7 @@ printf '%s\n' \
 pass "Valid revision permits exact provider sequence"
 
 flock -n "$TEST/runtime/worker.lock" true
-flock -n "$TEST/control.lock" true
+flock -n "$TEST/runtime/management.lock" true
 
 pass "Both locks released after operation"
 
@@ -242,7 +267,7 @@ cmp "$TEST/servers.original" "$TEST/servers.json"
 
 pass "Registry integrity preserved"
 
-[[ "$PASSED" -eq 15 ]]
+[[ "$PASSED" -eq 18 ]]
 
 echo
 echo "SUCCESS - All $PASSED KVM safety tests passed"

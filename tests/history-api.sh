@@ -11,9 +11,9 @@ RUNTIME="$TEST/runtime"
 
 trap 'rm -rf -- "$TEST"' EXIT
 
-mkdir -p "$RUNTIME"
+mkdir -p "$RUNTIME" "$TEST/state"
 
-cp "$SOURCE"/{jobs,status}.php "$TEST/"
+cp "$SOURCE/jobs.php" "$TEST/"
 
 sed -i \
     "s|/run/remote-server-manager|$RUNTIME|g" \
@@ -23,10 +23,24 @@ sed -i \
     "s|/usr/local/emhttp/plugins/remote.server.manager/scripts/launcher.sh|$TEST/mock-launcher.sh|g" \
     "$TEST/jobs.php"
 
+sed -i \
+    -e "s|/boot/config/plugins/remote.server.manager/state|$TEST/state|g" \
+    -e "s|'/boot'|'/'|g" \
+    "$TEST/jobs.php"
+
 echo "=== Verify Test Isolation ==="
 
 grep -F "$RUNTIME" "$TEST/jobs.php"
 grep -F "$TEST/mock-launcher.sh" "$TEST/jobs.php"
+grep -F "$TEST/state" "$TEST/jobs.php"
+
+if grep -En '/boot|/mnt/cache|/mnt/remotes|/run/remote-server-manager|/usr/local/emhttp/plugins' \
+    "$TEST/jobs.php"; then
+    echo "FAIL - Production path detected"
+    exit 1
+fi
+
+echo "PASS - API test environment isolated"
 
 cat > "$TEST/mock-launcher.sh" <<'BASH'
 #!/bin/bash
@@ -51,7 +65,9 @@ function respond(array $data, int $code = 200): never
 require __DIR__ . '/jobs.php';
 
 if (($argv[1] ?? '') === 'start') {
-    $_POST['operation'] = 'status';
+    $_POST['operation'] = 'server_start';
+    $_POST['server_id'] = 'test-server';
+    $_POST['revision'] = str_repeat('a', 64);
     startJob();
 }
 
@@ -59,7 +75,7 @@ jobStatus();
 PHP
 
 api_status() {
-    php -d display_errors=1 \
+    php -d auto_prepend_file= -d display_errors=1 \
         -d error_reporting=-1 \
         "$TEST/api-test.php"
 }
@@ -155,7 +171,7 @@ echo "PASS - Incomplete history rejected"
 echo
 echo "=== Test 7 - Archival Failure Response ==="
 
-php -d display_errors=1 \
+php -d auto_prepend_file= -d display_errors=1 \
     -d error_reporting=-1 \
     "$TEST/api-test.php" start | jq -e '
         .http_code == 503 and
@@ -167,4 +183,34 @@ php -d display_errors=1 \
 echo "PASS - Exit code 78 mapped to HTTP 503"
 
 echo
-echo "SUCCESS - All 7 API regression tests passed"
+echo "=== Test 8 - Generic Server Start History ==="
+
+cat > "$RUNTIME/last-power.json" <<'JSON'
+{
+    "job": {
+        "id": "test-generic-job",
+        "action": "server_start",
+        "server_id": "test-server",
+        "status": "completed",
+        "started": 1000,
+        "finished": 1152,
+        "exit_code": 0
+    },
+    "duration_seconds": 152,
+    "archived_at": 1152,
+    "log": "SUCCESS - Mock startup completed\n"
+}
+JSON
+
+api_status | jq -e '
+    .http_code == 200 and
+    .response.last_power.job.action == "server_start" and
+    .response.last_power.job.server_id == "test-server" and
+    .response.last_power.job.status == "completed" and
+    .response.last_power.duration_seconds == 152
+' >/dev/null
+
+echo "PASS - Generic server history returned"
+
+echo
+echo "SUCCESS - All 8 API regression tests passed"

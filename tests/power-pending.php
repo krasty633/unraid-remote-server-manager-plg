@@ -13,12 +13,16 @@ if (!mkdir($directory, 0700)) {
     throw new RuntimeException('Unable to create test directory');
 }
 
+$passed = 0;
+
 function checkPending(
     bool $expected,
     string $directory,
     string $mountpoint,
     string $description
 ): void {
+    global $passed;
+
     $actual = hasPendingPowerOperation(
         $directory,
         $mountpoint
@@ -28,8 +32,14 @@ function checkPending(
         throw new RuntimeException('FAIL - ' . $description);
     }
 
+    $passed++;
+
     echo 'PASS - ' . $description . PHP_EOL;
 }
+
+$marker = $directory . '/server-start.pending';
+$target = $directory . '/target';
+$stateLink = $directory . '/state-link';
 
 try {
     checkPending(
@@ -37,31 +47,30 @@ try {
         'No pending operation'
     );
 
-    foreach ([
-        'server-start.pending',
-        'unraid2-start.pending',
-        'unraid2-stop.pending'
-    ] as $marker) {
-        $path = $directory . '/' . $marker;
+    touch($marker);
 
-        touch($path);
+    checkPending(
+        true, $directory, '/',
+        'Empty pending marker blocks power'
+    );
 
-        checkPending(
-            true, $directory, '/',
-            'Detected ' . $marker
-        );
+    file_put_contents($marker, '{"server_id":"test"}');
 
-        unlink($path);
-    }
+    checkPending(
+        true, $directory, '/',
+        'Populated pending marker blocks power'
+    );
+
+    unlink($marker);
 
     checkPending(
         false, $directory, '/',
-        'Pending markers removed'
+        'Removed pending marker clears state'
     );
 
     checkPending(
         true, $directory . '/missing', '/',
-        'Missing storage directory blocks power'
+        'Missing state directory blocks power'
     );
 
     checkPending(
@@ -69,23 +78,66 @@ try {
         'Unmounted storage blocks power'
     );
 
-    $link = $directory . '/server-start.pending';
-
-    symlink($directory . '/missing-target', $link);
+    symlink($directory . '/missing-target', $marker);
 
     checkPending(
         true, $directory, '/',
         'Dangling pending symlink blocks power'
     );
 
-    unlink($link);
+    unlink($marker);
+
+    touch($target);
+    symlink($target, $marker);
+
+    checkPending(
+        true, $directory, '/',
+        'Valid pending symlink blocks power'
+    );
+
+    unlink($marker);
+
+    mkdir($marker);
+
+    checkPending(
+        true, $directory, '/',
+        'Directory at pending path blocks power'
+    );
+
+    rmdir($marker);
+
+    symlink($directory, $stateLink);
+
+    checkPending(
+        true, $stateLink, '/',
+        'Symlinked state directory blocks power'
+    );
+
+    unlink($stateLink);
+
+    checkPending(
+        true, $target, '/',
+        'Regular file as state directory blocks power'
+    );
+
+    unlink($target);
+
+    checkPending(
+        false, $directory, '/',
+        'Clean state permits operations'
+    );
 
     echo PHP_EOL;
-    echo 'SUCCESS - All 8 pending status tests passed' . PHP_EOL;
+    echo "SUCCESS - All $passed pending status tests passed";
+    echo PHP_EOL;
 
 } finally {
     foreach (glob($directory . '/*') ?: [] as $file) {
-        unlink($file);
+        if (is_link($file) || is_file($file)) {
+            unlink($file);
+        } elseif (is_dir($file)) {
+            rmdir($file);
+        }
     }
 
     rmdir($directory);

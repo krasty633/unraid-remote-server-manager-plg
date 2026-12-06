@@ -6,12 +6,13 @@ umask 077
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SOURCE="$REPO/source/usr/local/emhttp/plugins/remote.server.manager/scripts"
 
-TEST=$(mktemp -d /tmp/rsm-lifecycle.XXXXXX)
+TEST=$(mktemp -d /tmp/rsm-history.XXXXXX)
 RUNTIME="$TEST/runtime"
+REVISION=$(printf 'a%.0s' {1..64})
 
 trap 'rm -rf -- "$TEST"' EXIT
 
-mkdir -p "$RUNTIME"
+mkdir -p "$RUNTIME" "$TEST/state"
 
 echo "=== Prepare Isolated Test Environment ==="
 
@@ -19,112 +20,165 @@ cp "$SOURCE"/{launcher,worker,history}.sh "$TEST/"
 
 sed -i \
     -e "s|^RUNTIME=.*|RUNTIME=\"$RUNTIME\"|" \
-    -e "s|^WORKER=.*|WORKER=\"$TEST/worker.sh\"|" \
-    -e "s|^VALIDATOR=.*|VALIDATOR=\"$TEST/mock-validator.php\"|" \
-    -e "s|^POWER_ENABLE=.*|POWER_ENABLE=\"$RUNTIME/power-enabled\"|" \
+    -e "s|^STATE_DIR=.*|STATE_DIR=\"$TEST/state\"|" \
+    -e 's|mountpoint -q /boot|mountpoint -q /|' \
     "$TEST/launcher.sh"
 
 sed -i \
     -e "s|^RUNTIME=.*|RUNTIME=\"$RUNTIME\"|" \
-    -e "s|^BACKEND=.*|BACKEND=\"$TEST/mock-backend.sh\"|" \
     "$TEST/worker.sh"
 
-cat > "$TEST/mock-validator.php" <<'PHP'
+cat > "$TEST/validate-revision.php" <<'PHP'
 <?php
 exit(0);
 PHP
 
-cat > "$TEST/mock-backend.sh" <<'BASH'
+cat > "$TEST/start-profile.php" <<'PHP'
+<?php
+exit(0);
+PHP
+
+cat > "$TEST/server-start.sh" <<'MOCK'
 #!/bin/bash
+set -euo pipefail
 
-echo "Mock backend action: $1"
+DIR="$(dirname -- "$0")"
 
-if [[ -f "$(dirname "$0")/simulate-failure" ]]; then
+echo "Mock server start: $1"
+
+printf '%s\n' "$1" >> "$DIR/mock-calls"
+
+if [[ -f "$DIR/simulate-failure" ]]; then
     echo "ERROR - Simulated backend failure"
     exit 42
 fi
 
 echo "SUCCESS - Mock operation completed"
-BASH
+MOCK
+
+chmod 755 "$TEST/"*.sh
+
+echo "=== Verify Test Isolation ==="
+
+for SCRIPT in launcher worker; do
+    grep -Fxq "RUNTIME=\"$RUNTIME\"" "$TEST/$SCRIPT.sh"
+    bash -n "$TEST/$SCRIPT.sh"
+done
+
+grep -Fxq "STATE_DIR=\"$TEST/state\"" "$TEST/launcher.sh"
+grep -Fq 'mountpoint -q / ||' "$TEST/launcher.sh"
+grep -Fq 'WORKER="$SCRIPT_DIR/worker.sh"' "$TEST/launcher.sh"
+grep -Fq 'PROFILE="$SCRIPT_DIR/start-profile.php"' "$TEST/launcher.sh"
+grep -Fq 'REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"' "$TEST/launcher.sh"
+grep -Fq '/server-start.sh"' "$TEST/worker.sh"
+
+if grep -En \
+    '/boot|/mnt/cache|/mnt/remotes|/run/remote-server-manager|/usr/local/emhttp/plugins|/var/lock/unraid2-control.lock' \
+    "$TEST/launcher.sh" \
+    "$TEST/worker.sh" \
+    "$TEST/history.sh"
+then
+    echo "FAIL - Production path detected"
+    exit 1
+fi
+
+[[ ! -e "$TEST/providers" ]]
+
+echo "PASS - History test environment isolated"
 
 touch "$RUNTIME/power-enabled"
 
-echo "OK - Isolated environment prepared"
+snapshot() {
+    sha256sum \
+        "$RUNTIME/operation.json" \
+        "$RUNTIME/operation.log" \
+        "$RUNTIME/last-power.json" \
+        "$TEST/mock-calls"
+}
 
 run_job() {
-    local ACTION="$1"
+    local SERVER="$1"
     local EXPECTED="$2"
     local JOB_ID
 
-    JOB_ID=$(bash "$TEST/launcher.sh" "$ACTION")
+    JOB_ID=$(bash "$TEST/launcher.sh" \
+        server_start "$SERVER" "$REVISION")
 
-    # Wait until the background worker releases its lock.
     flock -w 15 "$RUNTIME/worker.lock" true
 
     jq -e \
         --arg id "$JOB_ID" \
-        --arg action "$ACTION" \
+        --arg server "$SERVER" \
         --arg expected "$EXPECTED" \
         '.id == $id and
-         .action == $action and
+         .action == "server_start" and
+         .server_id == $server and
          .status == $expected' \
         "$RUNTIME/operation.json" >/dev/null
 }
 
 echo
-echo "=== Test 1 - Successful Shutdown ==="
+echo "=== Test 1 - Successful Server Start ==="
 
-run_job stop completed
+run_job test-server-a completed
 
 jq -e '
-    .job.action == "stop" and
+    .job.action == "server_start" and
+    .job.server_id == "test-server-a" and
     .job.status == "completed" and
     .job.exit_code == 0 and
     (.duration_seconds | type == "number") and
     (.log | contains("SUCCESS - Mock operation completed"))
 ' "$RUNTIME/last-power.json" >/dev/null
 
-echo "PASS - Shutdown archived by worker"
+[[ "$(wc -l < "$TEST/mock-calls")" -eq 1 ]]
+
+echo "PASS - Successful server start archived"
 
 echo
-echo "=== Test 2 - Status Refresh Isolation ==="
+echo "=== Test 2 - Legacy Operations Rejected ==="
 
-run_job status completed
+BEFORE=$(snapshot)
 
-BEFORE=$(sha256sum "$RUNTIME/last-power.json")
+for ACTION in status start stop; do
+    RC=0
+    bash "$TEST/launcher.sh" "$ACTION" \
+        test-server-a "$REVISION" || RC=$?
 
-for I in 1 2 3; do
-    run_job status completed
+    [[ "$RC" -eq 64 ]]
 done
 
-AFTER=$(sha256sum "$RUNTIME/last-power.json")
+[[ "$BEFORE" == "$(snapshot)" ]]
 
-[[ "$BEFORE" == "$AFTER" ]]
-
-echo "PASS - Repeated status jobs preserve history"
+echo "PASS - Legacy operations rejected"
+echo "PASS - Runtime and history unchanged"
 
 echo
-echo "=== Test 3 - Successful Startup ==="
+echo "=== Test 3 - Multi-Server History ==="
 
-run_job start completed
+run_job test-server-b completed
 
 jq -e '
-    .job.action == "start" and
+    .job.action == "server_start" and
+    .job.server_id == "test-server-b" and
     .job.status == "completed" and
     .job.exit_code == 0
 ' "$RUNTIME/last-power.json" >/dev/null
 
-echo "PASS - Startup archived by worker"
+[[ "$(wc -l < "$TEST/mock-calls")" -eq 2 ]]
+
+echo "PASS - History updated for different server"
 
 echo
-echo "=== Test 4 - Failed Power Operation ==="
+echo "=== Test 4 - Failed Server Start ==="
 
 touch "$TEST/simulate-failure"
 
-run_job stop failed
+run_job test-server-a failed
 
 jq -e '
-    .job.action == "stop" and
+    .job.action == "server_start" and
+    .job.server_id == "test-server-a" and
     .job.status == "failed" and
     .job.exit_code == 42 and
     (.log | contains("Simulated backend failure"))
@@ -132,17 +186,22 @@ jq -e '
 
 rm -f "$TEST/simulate-failure"
 
-echo "PASS - Failed operation archived"
+[[ "$(wc -l < "$TEST/mock-calls")" -eq 3 ]]
+
+echo "PASS - Failed server start archived"
 
 echo
 echo "=== Test 5 - Interrupted Job Recovery ==="
 
+INTERRUPTED_ID=$(cat /proc/sys/kernel/random/uuid)
+
 jq -n \
-    --arg id "$(cat /proc/sys/kernel/random/uuid)" \
+    --arg id "$INTERRUPTED_ID" \
     --argjson started "$(date +%s)" \
     '{
         id: $id,
-        action: "start",
+        action: "server_start",
+        server_id: "test-server-a",
         status: "running",
         pid: null,
         started: $started,
@@ -153,15 +212,34 @@ jq -n \
 echo "Simulated interrupted power operation" \
     > "$RUNTIME/operation.log"
 
-run_job status completed
+# Prevent the next worker from overwriting recovered history.
+mv "$TEST/worker.sh" "$TEST/worker.real.sh"
 
-jq -e '
-    .job.action == "start" and
+cat > "$TEST/worker.sh" <<'MOCK'
+#!/bin/bash
+exit 0
+MOCK
+
+chmod 755 "$TEST/worker.sh"
+
+bash "$TEST/launcher.sh" \
+    server_start test-server-b "$REVISION" >/dev/null
+
+flock -w 15 "$RUNTIME/worker.lock" true
+
+mv -f "$TEST/worker.real.sh" "$TEST/worker.sh"
+
+jq -e --arg id "$INTERRUPTED_ID" '
+    .job.id == $id and
+    .job.action == "server_start" and
+    .job.server_id == "test-server-a" and
     .job.status == "interrupted" and
     .job.exit_code == null and
     .duration_seconds == null and
     (.log | contains("Simulated interrupted power operation"))
 ' "$RUNTIME/last-power.json" >/dev/null
+
+[[ "$(wc -l < "$TEST/mock-calls")" -eq 3 ]]
 
 echo "PASS - Interrupted operation recovered by launcher"
 
@@ -170,22 +248,14 @@ echo "=== Test 6 - Safety Switch Protection ==="
 
 rm -f "$RUNTIME/power-enabled"
 
-BEFORE=$(sha256sum \
-    "$RUNTIME/operation.json" \
-    "$RUNTIME/operation.log" \
-    "$RUNTIME/last-power.json")
+BEFORE=$(snapshot)
 
 RC=0
-bash "$TEST/launcher.sh" start || RC=$?
+bash "$TEST/launcher.sh" \
+    server_start test-server-a "$REVISION" || RC=$?
 
 [[ "$RC" -eq 77 ]]
-
-AFTER=$(sha256sum \
-    "$RUNTIME/operation.json" \
-    "$RUNTIME/operation.log" \
-    "$RUNTIME/last-power.json")
-
-[[ "$BEFORE" == "$AFTER" ]]
+[[ "$BEFORE" == "$(snapshot)" ]]
 
 echo "PASS - Disabled power operation rejected"
 echo "PASS - Runtime and history unchanged"
@@ -193,24 +263,19 @@ echo "PASS - Runtime and history unchanged"
 echo
 echo "=== Test 7 - Archival Failure Protection ==="
 
+touch "$RUNTIME/power-enabled"
+
 printf 'invalid-json\n' > "$RUNTIME/operation.json"
 
-BEFORE=$(sha256sum \
-    "$RUNTIME/operation.json" \
-    "$RUNTIME/operation.log" \
-    "$RUNTIME/last-power.json")
+BEFORE=$(snapshot)
 
 RC=0
-bash "$TEST/launcher.sh" status 2>/dev/null || RC=$?
+bash "$TEST/launcher.sh" \
+    server_start test-server-a "$REVISION" \
+    2>/dev/null || RC=$?
 
 [[ "$RC" -eq 78 ]]
-
-AFTER=$(sha256sum \
-    "$RUNTIME/operation.json" \
-    "$RUNTIME/operation.log" \
-    "$RUNTIME/last-power.json")
-
-[[ "$BEFORE" == "$AFTER" ]]
+[[ "$BEFORE" == "$(snapshot)" ]]
 
 echo "PASS - Job reservation blocked"
 echo "PASS - Existing runtime data preserved"
@@ -223,9 +288,10 @@ echo "=== Test 8 - History File Permissions ==="
 echo "PASS - History permissions 600"
 
 echo
-echo "=== Final History ==="
-
-jq . "$RUNTIME/last-power.json"
+echo "=== Test Summary ==="
+echo "Passed: 8"
+echo "Failed: 0"
+echo "Total:  8"
 
 echo
 echo "SUCCESS - All 8 lifecycle tests passed"
