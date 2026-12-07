@@ -67,6 +67,10 @@ flock -n 9 || exit 75
 [[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
     die "Power management disabled"
 
+/usr/bin/php -d auto_prepend_file= \
+    "$(dirname -- "${BASH_SOURCE[0]}")/validate-power-settings.php" ||
+    die "Persistent power management setting disabled or invalid"
+
 [[ ! -e "$PENDING" && ! -L "$PENDING" ]] ||
     die "Unresolved power operation exists"
 
@@ -119,6 +123,10 @@ jq -e '.power == "off"' <<< "$STATE" >/dev/null ||
 
 [[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
     die "Power management disabled"
+
+/usr/bin/php -d auto_prepend_file= \
+    "$(dirname -- "${BASH_SOURCE[0]}")/validate-power-settings.php" ||
+    die "Persistent power management setting disabled or invalid"
 
 kvm_verify_port "$PORT" "$PORT_ID" ||
     die "KVM port verification failed"
@@ -178,6 +186,10 @@ kvm_verify_port "$PORT" "$PORT_ID" ||
 
 [[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
     die "Power management disabled before power command"
+
+/usr/bin/php -d auto_prepend_file= \
+    "$(dirname -- "${BASH_SOURCE[0]}")/validate-power-settings.php" ||
+    die "Persistent power management setting disabled or invalid"
 
 log "Sending single ATX power command"
 

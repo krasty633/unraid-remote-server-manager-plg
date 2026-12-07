@@ -8,6 +8,8 @@
     let submitting = false;
     let active = true;
     let powerEnabled = false;
+    let persistentState = 'unknown';
+    let runtimeState = 'unknown';
     let powerPending = true;
     let lastCompletedJob = null;
     let statusObservedAt = 0;
@@ -60,13 +62,68 @@
     function canSwitchKvm() {
         return !isBusy() &&
             hasFreshStatus() &&
-            !powerEnabled &&
             !powerPending &&
             !window.rsmKvmSwitch.isBusy() &&
             !window.rsmServerOverview.isBusy();
     }
 
+    function canChangePowerSetting(enabled) {
+        if (requesting ||
+            !canSwitchKvm() ||
+            !window.rsmServerConfig ||
+            window.rsmServerConfig.isBusy() ||
+            persistentState === 'unknown' ||
+            persistentState === 'unavailable' ||
+            runtimeState === 'unknown') {
+            return false;
+        }
+
+        if (enabled) {
+            return !powerEnabled;
+        }
+
+        return persistentState !== 'disabled' ||
+            runtimeState !== 'absent';
+    }
+
+    function renderPowerState() {
+        let status = 'INCONSISTENT';
+
+        if (persistentState === 'unknown' ||
+            runtimeState === 'unknown') {
+            status = 'UNKNOWN';
+        } else if (persistentState === 'unavailable') {
+            status = 'STORAGE UNAVAILABLE';
+        } else if (persistentState === 'invalid') {
+            status = 'INVALID SETTINGS';
+        } else if (runtimeState === 'invalid') {
+            status = 'INVALID RUNTIME MARKER';
+        } else if (powerEnabled) {
+            status = 'ENABLED';
+        } else if (persistentState === 'disabled' &&
+                   runtimeState === 'absent') {
+            status = 'DISABLED';
+        } else if (persistentState === 'missing' &&
+                   runtimeState === 'absent') {
+            status = 'NOT CONFIGURED';
+        }
+
+        $('#rsm-power-enabled').text(status);
+        $('#rsm-power-persistent').text(
+            persistentState.toUpperCase()
+        );
+        $('#rsm-power-runtime').text(
+            runtimeState.toUpperCase()
+        );
+    }
+
     function updateButtons() {
+        $('#rsm-power-enable')
+            .prop('disabled', !canChangePowerSetting(true));
+
+        $('#rsm-power-disable')
+            .prop('disabled', !canChangePowerSetting(false));
+
         const blocked =
             isBusy() ||
             !powerEnabled ||
@@ -123,13 +180,27 @@
         const previous = history?.job;
 
         active = data.active !== false;
-        powerEnabled = data.power_enabled === true;
+        persistentState = [
+            'enabled', 'disabled', 'missing',
+            'invalid', 'unavailable'
+        ].includes(data.power_persistent_state)
+            ? data.power_persistent_state
+            : 'unknown';
+
+        runtimeState = [
+            'present', 'absent', 'invalid'
+        ].includes(data.power_runtime_state)
+            ? data.power_runtime_state
+            : 'unknown';
+
+        powerEnabled =
+            data.power_enabled === true &&
+            persistentState === 'enabled' &&
+            runtimeState === 'present';
         powerPending = data.power_pending !== false;
         statusObservedAt = Date.now();
 
-        $('#rsm-power-enabled').text(
-            powerEnabled ? 'ENABLED' : 'DISABLED'
-        );
+        renderPowerState();
 
         $('#rsm-pending').text(
             powerPending
@@ -227,11 +298,13 @@
     function invalidateStatus() {
         active = true;
         powerEnabled = false;
+        persistentState = 'unknown';
+        runtimeState = 'unknown';
         powerPending = true;
         statusObservedAt = 0;
 
         $('#rsm-operation').text('STATUS UNAVAILABLE');
-        $('#rsm-power-enabled').text('UNKNOWN');
+        renderPowerState();
         $('#rsm-pending').text('UNKNOWN');
 
         updateButtons();
@@ -306,6 +379,57 @@
             window.alert(
                 xhr.responseJSON?.error ||
                 'Start request uncertain. Check operation status.'
+            );
+        }).always(function () {
+            submitting = false;
+            pollJob();
+        });
+    });
+
+    $(document).on(
+        'click',
+        '#rsm-power-enable, #rsm-power-disable',
+        function () {
+        const enabled = this.id === 'rsm-power-enable';
+
+        updateButtons();
+
+        if (this.disabled || !canChangePowerSetting(enabled)) {
+            return;
+        }
+
+        const message = enabled
+            ? 'Enable persistent power management? This setting survives reboots.'
+            : 'Disable persistent power management?';
+
+        if (!window.confirm(message)) {
+            return;
+        }
+
+        if (!canChangePowerSetting(enabled)) {
+            return;
+        }
+
+        submitting = true;
+        updateButtons();
+
+        request({
+            action: 'power_settings_save',
+            power_enabled: enabled ? '1' : '0'
+        }).done(function (data) {
+            invalidateStatus();
+
+            if (data.ok !== true ||
+                data.persistent !== true ||
+                data.power_enabled !== enabled) {
+                window.alert('Power settings update not confirmed.');
+            }
+        }).fail(function (xhr) {
+            invalidateStatus();
+
+            window.alert(
+                xhr.responseJSON?.error ||
+                'Power settings update uncertain. Check status before rebooting.'
             );
         }).always(function () {
             submitting = false;

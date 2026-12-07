@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . "/settings.php";
+
 
 const RSM_RUNTIME = '/run/remote-server-manager';
 const RSM_LAUNCHER = '/usr/local/emhttp/plugins/remote.server.manager/scripts/launcher.sh';
@@ -88,7 +90,23 @@ function jobStatus(): never
 
 
     $lastPower = readPowerHistory();
-    $powerEnabled = is_file(RSM_RUNTIME . "/power-enabled");
+    $safety = RSM_RUNTIME . "/power-enabled";
+    clearstatcache(true, $safety);
+    $persistentState = readPowerSettingState();
+
+    if (is_link($safety)) {
+        $runtimeState = 'invalid';
+    } elseif (is_file($safety)) {
+        $runtimeState = 'present';
+    } elseif (file_exists($safety)) {
+        $runtimeState = 'invalid';
+    } else {
+        $runtimeState = 'absent';
+    }
+
+    $powerEnabled =
+        $persistentState === 'enabled' &&
+        $runtimeState === 'present';
 
     $powerPending = hasPendingPowerOperation();
 
@@ -104,6 +122,8 @@ function jobStatus(): never
         'job' => $state,
         'last_power' => $lastPower,
         'power_enabled' => $powerEnabled,
+        'power_persistent_state' => $persistentState,
+        'power_runtime_state' => $runtimeState,
         'power_pending' => $powerPending,
         'log' => $log,
         'timestamp' => time()

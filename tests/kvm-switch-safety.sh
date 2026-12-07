@@ -145,6 +145,29 @@ pass() {
 }
 
 echo
+assert_successful_switch() {
+    expect_exit 0 2 1.3 "$REVISION"
+
+    jq -e '
+        .ok == true and
+        .active_port == 2 and
+        .active_id == "1.3" and
+        .synced == true and
+        .kvm_url == "https://mock.invalid"
+    ' "$TEST/output.json" >/dev/null
+
+    printf '%s\n' \
+        login \
+        'switch 2 1.3' \
+        'verify 2 1.3' \
+        logout | cmp - "$TEST/events"
+
+    flock -n "$TEST/runtime/worker.lock" true
+    flock -n "$TEST/runtime/management.lock" true
+
+    cmp "$TEST/servers.original" "$TEST/servers.json"
+}
+
 echo "=== KVM Revision Safety Tests ==="
 
 expect_exit 64 2 1.3
@@ -196,17 +219,43 @@ cp "$TEST/servers.original" "$TEST/servers.json"
 
 touch "$TEST/runtime/power-enabled"
 
-expect_exit 77 2 1.3 "$REVISION"
-pass "Power safety switch enforced"
+assert_successful_switch
 
-rm "$TEST/runtime/power-enabled"
+[[ -f "$TEST/runtime/power-enabled" ]]
+[[ ! -L "$TEST/runtime/power-enabled" ]]
+
+pass "KVM switching allowed with power runtime marker"
 
 PENDING="$TEST/persistent/state/server-start.pending"
 
 touch "$PENDING"
 expect_exit 76 2 1.3 "$REVISION"
+
+[[ -f "$TEST/runtime/power-enabled" ]]
+[[ -f "$PENDING" ]]
+
 rm "$PENDING"
-pass "Pending operation rejected"
+pass "Pending operation rejected with power runtime marker"
+
+(
+    exec 7>"$TEST/runtime/worker.lock"
+    flock -n 7
+
+    expect_exit 75 2 1.3 "$REVISION"
+)
+
+pass "Worker lock enforced with power runtime marker"
+
+(
+    exec 7>"$TEST/runtime/management.lock"
+    flock -n 7
+
+    expect_exit 75 2 1.3 "$REVISION"
+)
+
+pass "Management lock enforced with power runtime marker"
+
+rm "$TEST/runtime/power-enabled"
 
 ln -s nonexistent "$PENDING"
 expect_exit 76 2 1.3 "$REVISION"
@@ -219,9 +268,15 @@ mkdir "$TEST/persistent/state"
 pass "Missing persistent state rejected"
 
 ln -s nonexistent "$TEST/runtime/power-enabled"
-expect_exit 77 2 1.3 "$REVISION"
+
+assert_successful_switch
+
+[[ -L "$TEST/runtime/power-enabled" ]]
+[[ "$(readlink "$TEST/runtime/power-enabled")" == "nonexistent" ]]
+
 rm "$TEST/runtime/power-enabled"
-pass "Dangling safety switch rejected"
+
+pass "KVM switching allowed with dangling runtime marker"
 
 mv "$TEST/persistent/state" "$TEST/persistent/state-real"
 ln -s "$TEST/persistent/state-real" "$TEST/persistent/state"
@@ -267,7 +322,7 @@ cmp "$TEST/servers.original" "$TEST/servers.json"
 
 pass "Registry integrity preserved"
 
-[[ "$PASSED" -eq 18 ]]
+[[ "$PASSED" -eq 20 ]]
 
 echo
 echo "SUCCESS - All $PASSED KVM safety tests passed"

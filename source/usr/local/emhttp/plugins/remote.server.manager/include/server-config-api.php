@@ -261,16 +261,6 @@ function withRegistryLocks(callable $callback): array
                 throw new RegistryBlocked('KVM operation in progress');
             }
 
-            $safety = RSM_RUNTIME . '/power-enabled';
-
-            clearstatcache(true, $safety);
-
-            if (file_exists($safety) || is_link($safety)) {
-                throw new RegistryBlocked(
-                    'Disable power management before saving'
-                );
-            }
-
             if (hasPendingPowerOperation()) {
                 throw new RegistryBlocked(
                     'Unresolved power operation or storage unavailable'

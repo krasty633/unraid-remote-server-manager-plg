@@ -1,0 +1,555 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(
+    path.join(
+        __dirname,
+        '../source/usr/local/emhttp/plugins/remote.server.manager/assets/server-operations.js'
+    ),
+    'utf8'
+);
+
+let passed = 0;
+
+function pass(name) {
+    passed++;
+    console.log(
+        `PASS ${String(passed).padStart(2, '0')} - ${name}`
+    );
+}
+
+function createEnvironment() {
+    const elements = new Map();
+    const handlers = new Map();
+    const requests = [];
+
+    let now = 1700000000000;
+    let kvmBusy = false;
+    let overviewBusy = false;
+    let configBusy = false;
+    let confirmed = true;
+
+    const document = {};
+
+    function element(selector) {
+        if (!elements.has(selector)) {
+            elements.set(selector, {
+                disabled: true,
+                textValue: '',
+                attrs: {}
+            });
+        }
+
+        return elements.get(selector);
+    }
+
+    const card = element('.rsm-overview-card');
+
+    card.attrs['data-revision'] = 'a'.repeat(64);
+    card.attrs['data-network-observed-at'] = String(now);
+
+    const start = element('.rsm-start-button');
+    start.attrs['data-eligible'] = 'true';
+    start.attrs['data-server-id'] = 'test-server';
+    start.attrs['data-server-name'] = 'Test Server';
+
+    const kvm = element('.rsm-kvm-button');
+    kvm.attrs['data-enabled'] = 'true';
+
+    element('.rsm-network-status strong').textValue =
+        'UNREACHABLE';
+
+    element('.rsm-kvm-power strong').textValue = 'OFF';
+    element('.rsm-kvm-selection strong').textValue = 'SELECTED';
+
+    function $(selector) {
+        if (typeof selector === 'function') {
+            return;
+        }
+
+        const item = typeof selector === 'string'
+            ? element(selector)
+            : selector;
+
+        const api = {
+            text(value) {
+                if (value === undefined) {
+                    return item.textValue || '';
+                }
+
+                item.textValue = value;
+                return api;
+            },
+
+            prop(name, value) {
+                if (value === undefined) {
+                    return item[name];
+                }
+
+                item[name] = value;
+                return api;
+            },
+
+            attr(name) {
+                return item.attrs?.[name];
+            },
+
+            closest(name) {
+                return $(name);
+            },
+
+            find(name) {
+                return $(name);
+            },
+
+            each(callback) {
+                callback.call(item);
+                return api;
+            },
+
+            scrollTop() {
+                return api;
+            },
+
+            trigger() {
+                return api;
+            },
+
+            on(event, target, callback) {
+                handlers.set(`${event}:${target}`, callback);
+                return api;
+            }
+        };
+
+        return api;
+    }
+
+    $.ajax = function (options) {
+        const callbacks = {};
+
+        const request = {
+            data: options.data,
+            callbacks
+        };
+
+        requests.push(request);
+
+        const chain = {
+            done(fn) {
+                callbacks.done = fn;
+                return chain;
+            },
+
+            fail(fn) {
+                callbacks.fail = fn;
+                return chain;
+            },
+
+            always(fn) {
+                callbacks.always = fn;
+                return chain;
+            }
+        };
+
+        return chain;
+    };
+
+    const window = {
+        rsmKvmSwitch: {
+            isBusy: () => kvmBusy
+        },
+
+        rsmServerOverview: {
+            isBusy: () => overviewBusy
+        },
+
+        rsmServerConfig: {
+            isBusy: () => configBusy
+        },
+
+        confirm: () => confirmed,
+        alert: () => {}
+    };
+
+    vm.runInNewContext(source, {
+        jQuery: $,
+        window,
+        document,
+        Date: { now: () => now },
+        setInterval: () => {},
+        console
+    });
+
+    function respond(data) {
+        const request = requests.at(-1);
+
+        assert.ok(request);
+        assert.equal(request.data.action, 'job_status');
+
+        request.callbacks.done(data);
+        request.callbacks.always();
+    }
+
+    function status(persistent, runtime, extra = {}) {
+        window.rsmOperations.refreshStatus();
+
+        respond({
+            ok: true,
+            active: false,
+            power_pending: false,
+            power_enabled:
+                persistent === 'enabled' &&
+                runtime === 'present',
+            power_persistent_state: persistent,
+            power_runtime_state: runtime,
+            job: { status: 'idle' },
+            last_power: null,
+            log: '',
+            timestamp: Math.floor(now / 1000),
+            ...extra
+        });
+    }
+
+    function clickPower(enabled) {
+        const id = enabled
+            ? 'rsm-power-enable'
+            : 'rsm-power-disable';
+
+        const handler = handlers.get(
+            'click:#rsm-power-enable, #rsm-power-disable'
+        );
+
+        assert.equal(typeof handler, 'function');
+
+        const button = element(`#${id}`);
+        button.id = id;
+
+        handler.call(button);
+    }
+
+    return {
+        element,
+        window,
+        requests,
+        status,
+        respond,
+        clickPower,
+
+        advanceTime(ms) {
+            now += ms;
+            window.rsmOperations.updateButtons();
+        },
+
+        setKvmBusy(value) {
+            kvmBusy = value;
+            window.rsmOperations.updateButtons();
+        },
+
+        setOverviewBusy(value) {
+            overviewBusy = value;
+            window.rsmOperations.updateButtons();
+        },
+
+        setConfigBusy(value) {
+            configBusy = value;
+            window.rsmOperations.updateButtons();
+        },
+
+        setConfirmed(value) {
+            confirmed = value;
+        }
+    };
+}
+
+function assertButtons(env, enable, disable, start, kvm) {
+    assert.equal(
+        env.element('#rsm-power-enable').disabled,
+        !enable,
+        'Enable button'
+    );
+
+    assert.equal(
+        env.element('#rsm-power-disable').disabled,
+        !disable,
+        'Disable button'
+    );
+
+    assert.equal(
+        env.element('.rsm-start-button').disabled,
+        !start,
+        'Start button'
+    );
+
+    assert.equal(
+        env.element('.rsm-kvm-button').disabled,
+        !kvm,
+        'KVM button'
+    );
+}
+
+console.log('=== Power Management UI State Matrix ===');
+
+const matrix = [
+    ['enabled', 'present', 'ENABLED', false, true, true],
+    ['enabled', 'absent', 'INCONSISTENT', true, true, false],
+    ['enabled', 'invalid', 'INVALID RUNTIME MARKER', true, true, false],
+
+    ['disabled', 'present', 'INCONSISTENT', true, true, false],
+    ['disabled', 'absent', 'DISABLED', true, false, false],
+    ['disabled', 'invalid', 'INVALID RUNTIME MARKER', true, true, false],
+
+    ['missing', 'present', 'INCONSISTENT', true, true, false],
+    ['missing', 'absent', 'NOT CONFIGURED', true, true, false],
+    ['missing', 'invalid', 'INVALID RUNTIME MARKER', true, true, false],
+
+    ['invalid', 'present', 'INVALID SETTINGS', true, true, false],
+    ['invalid', 'absent', 'INVALID SETTINGS', true, true, false],
+    ['invalid', 'invalid', 'INVALID SETTINGS', true, true, false],
+
+    ['unavailable', 'present', 'STORAGE UNAVAILABLE', false, false, false],
+    ['unavailable', 'absent', 'STORAGE UNAVAILABLE', false, false, false],
+    ['unavailable', 'invalid', 'STORAGE UNAVAILABLE', false, false, false]
+];
+
+for (const row of matrix) {
+    const [
+        persistent, runtime, label,
+        enable, disable, start
+    ] = row;
+
+    const env = createEnvironment();
+
+    env.status(persistent, runtime);
+
+    assert.equal(
+        env.element('#rsm-power-enabled').textValue,
+        label
+    );
+
+    assert.equal(
+        env.element('#rsm-power-persistent').textValue,
+        persistent.toUpperCase()
+    );
+
+    assert.equal(
+        env.element('#rsm-power-runtime').textValue,
+        runtime.toUpperCase()
+    );
+
+    assertButtons(env, enable, disable, start, true);
+
+    pass(`Persistent=${persistent} Runtime=${runtime}`);
+}
+
+console.log('\n=== UI Safety Preconditions ===');
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'present', {
+        power_pending: true
+    });
+
+    assertButtons(env, false, false, false, false);
+    pass('Pending operation blocks all controls');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'present', {
+        active: true
+    });
+
+    assertButtons(env, false, false, false, false);
+    pass('Active worker blocks all controls');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'present');
+    env.setKvmBusy(true);
+
+    assertButtons(env, false, false, false, false);
+    pass('Active KVM operation blocks all controls');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'present');
+    env.setOverviewBusy(true);
+
+    assertButtons(env, false, false, false, false);
+    pass('Overview refresh blocks all controls');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'present');
+    env.setConfigBusy(true);
+
+    assertButtons(env, false, false, true, true);
+    pass('Configuration editor blocks settings changes');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'present');
+    env.advanceTime(10001);
+
+    assertButtons(env, false, false, false, false);
+    pass('Stale status blocks all controls');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status(undefined, undefined, {
+        power_enabled: true
+    });
+
+    assertButtons(env, false, false, false, true);
+
+    assert.equal(
+        env.element('#rsm-power-enabled').textValue,
+        'UNKNOWN'
+    );
+
+    pass('Missing state fields cannot enable Start');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('disabled', 'present', {
+        power_enabled: true
+    });
+
+    assertButtons(env, true, true, false, true);
+    pass('Contradictory API boolean cannot enable Start');
+}
+
+{
+    const env = createEnvironment();
+
+    delete env.window.rsmServerConfig;
+
+    env.status('enabled', 'present');
+
+    assertButtons(env, false, false, true, true);
+    pass('Settings controls safe before config initialization');
+}
+
+console.log('\n=== Explicit Settings Actions ===');
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'absent');
+    env.clickPower(false);
+
+    const request = env.requests.at(-1);
+
+    assert.equal(request.data.action, 'power_settings_save');
+    assert.equal(request.data.power_enabled, '0');
+
+    assertButtons(env, false, false, false, false);
+
+    pass('Inconsistent state permits explicit Disable');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'absent');
+    env.clickPower(true);
+
+    const request = env.requests.at(-1);
+
+    assert.equal(request.data.action, 'power_settings_save');
+    assert.equal(request.data.power_enabled, '1');
+
+    pass('Inconsistent state permits explicit Enable');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'absent');
+    env.setConfirmed(false);
+
+    const before = env.requests.length;
+
+    env.clickPower(false);
+
+    assert.equal(env.requests.length, before);
+    pass('Cancelled confirmation sends no request');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'present');
+
+    const before = env.requests.length;
+
+    env.clickPower(true);
+
+    assert.equal(env.requests.length, before);
+    pass('Disabled Enable button sends no request');
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('enabled', 'absent');
+    env.clickPower(false);
+
+    const request = env.requests.at(-1);
+
+    request.callbacks.fail({
+        status: 503,
+        responseJSON: {
+            error: 'Simulated persistence failure'
+        }
+    });
+
+    request.callbacks.always();
+
+    assertButtons(env, false, false, false, false);
+
+    env.respond({
+        ok: true,
+        active: false,
+        power_pending: false,
+        power_enabled: false,
+        power_persistent_state: 'enabled',
+        power_runtime_state: 'absent',
+        job: { status: 'idle' }
+    });
+
+    assertButtons(env, true, true, false, true);
+
+    env.clickPower(false);
+
+    assert.equal(
+        env.requests.at(-1).data.power_enabled,
+        '0'
+    );
+
+    pass('Failed Disable can be retried without enabling power');
+}
+
+assert.equal(passed, 29);
+
+console.log(
+    `\nSUCCESS - All ${passed} power state UI tests passed`
+);

@@ -171,9 +171,57 @@ grep -Fq "Version @VERSION@" \
    ! -L "$RUNTIME/power-enabled" ]] ||
     fail "Power management unexpectedly enabled"
 
+echo "=== Restore Persistent Power Settings ==="
+
+VALIDATOR="$PLUGIN/scripts/validate-power-settings.php"
+
+[[ -f "$VALIDATOR" && ! -L "$VALIDATOR" ]] ||
+    fail "Power settings validator unavailable"
+
+[[ -f "$PLUGIN/include/settings.php" &&
+   ! -L "$PLUGIN/include/settings.php" ]] ||
+    fail "Settings module unavailable"
+
+POWER_STATE="DISABLED"
+
+if [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
+      -r "$STATE_DIR" && -x "$STATE_DIR" &&
+      ! -e "$PENDING" && ! -L "$PENDING" ]]; then
+
+    if /usr/bin/php -d auto_prepend_file= "$VALIDATOR"; then
+
+        mountpoint -q /boot ||
+            fail "Boot storage unavailable"
+
+        if ! (
+            set -o noclobber
+            : > "$RUNTIME/power-enabled"
+        ); then
+            fail "Unable to create runtime power marker"
+        fi
+
+        if ! chmod 600 "$RUNTIME/power-enabled"; then
+            rm -f -- "$RUNTIME/power-enabled"
+            fail "Unable to secure runtime power marker"
+        fi
+
+        if [[ ! -f "$RUNTIME/power-enabled" ||
+              -L "$RUNTIME/power-enabled" ]] ||
+           ! /usr/bin/php -d auto_prepend_file= "$VALIDATOR"; then
+
+            rm -f -- "$RUNTIME/power-enabled"
+            fail "Power settings verification failed"
+        fi
+
+        POWER_STATE="ENABLED"
+    fi
+else
+    echo "Power management restoration blocked by persistent state."
+fi
+
 echo
 echo "Remote Server Manager @VERSION@ installed."
-echo "Power management is disabled."
+echo "Power management: $POWER_STATE"
 echo "Persistent configuration preserved."
 ]]></INLINE>
 </FILE>

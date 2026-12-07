@@ -194,7 +194,7 @@ MOCK_EXIT=76 request POST unraid2
 check "Pending power operation" 409 '.ok == false'
 
 MOCK_EXIT=77 request POST unraid2
-check "Power safety switch enabled" 403 '.ok == false'
+check "Backend exit 77 mapped to HTTP 403" 403 '.ok == false'
 
 MOCK_EXIT=124 request POST unraid2
 check "Switching timeout" 504 '.ok == false'

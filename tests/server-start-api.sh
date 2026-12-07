@@ -16,6 +16,12 @@ export REVISION
 mkdir -p "$TEST/runtime" "$TEST/state"
 
 cp "$SOURCE/jobs.php" "$TEST/jobs.php"
+cp "$SOURCE/settings.php" "$TEST/settings.php"
+
+sed -i \
+    -e "s|/boot/config/plugins/remote.server.manager/settings.json|$TEST/settings.json|g" \
+    -e "s|'/boot'|'/'|g" \
+    "$TEST/settings.php"
 
 sed -i \
     -e "s|/run/remote-server-manager|$TEST/runtime|g" \
@@ -34,13 +40,19 @@ grep -Fq "string \$mountpoint = '/'" \
 
 if grep -En \
     '/boot|/mnt/cache|/mnt/remotes|/run/remote-server-manager|/usr/local/emhttp/plugins' \
-    "$TEST/jobs.php"
+    "$TEST/jobs.php" "$TEST/settings.php"
 then
     echo "FAIL - Production path detected"
     exit 1
 fi
 
+grep -Fq "$TEST/settings.json" "$TEST/settings.php"
+
+grep -Fq "string \$mountpoint = '/'" \
+    "$TEST/settings.php"
+
 echo "PASS - Persistent state isolation verified"
+echo "PASS - Persistent settings isolation verified"
 
 grep -F "const RSM_RUNTIME = '$TEST/runtime';" \
     "$TEST/jobs.php" >/dev/null

@@ -30,6 +30,17 @@ done
 mkdir -p "$TEST/include"
 
 cp "$SOURCE/../include/servers.php" "$TEST/include/servers.php"
+cp "$SOURCE/../include/settings.php" "$TEST/include/settings.php"
+
+sed -i \
+    -e "s|/boot/config/plugins/remote.server.manager/settings.json|$TEST/settings.json|g" \
+    -e "s|'/boot'|'/'|g" \
+    "$TEST/include/settings.php"
+
+sed \
+    "s|__DIR__ . '/../include/settings.php'|__DIR__ . '/include/settings.php'|" \
+    "$SOURCE/validate-power-settings.php" \
+    > "$TEST/validate-power-settings.php"
 
 sed -i \
     "s|/boot/config/plugins/remote.server.manager/servers.json|$TEST/servers.json|g" \
@@ -107,7 +118,9 @@ if grep -En \
     "$TEST/launcher.sh" \
     "$TEST/worker.sh" \
     "$TEST/history.sh" \
-    "$TEST/include/servers.php"
+    "$TEST/include/servers.php" \
+    "$TEST/include/settings.php" \
+    "$TEST/validate-power-settings.php"
 then
     echo "FAIL - Production path detected"
     exit 1
@@ -117,7 +130,37 @@ bash -n "$TEST/launcher.sh"
 bash -n "$TEST/worker.sh"
 bash -n "$TEST/history.sh"
 
+grep -Fq "$TEST/settings.json" \
+    "$TEST/include/settings.php"
+
+grep -Fq "string \$mountpoint = '/'" \
+    "$TEST/include/settings.php"
+
+grep -Fxq "require_once __DIR__ . '/include/settings.php';" \
+    "$TEST/validate-power-settings.php"
+
+grep -Fq '"$SCRIPT_DIR/validate-power-settings.php"' \
+    "$TEST/launcher.sh"
+
+grep -Fq 'mountpoint -q / ||' \
+    "$TEST/launcher.sh"
+
+php -d auto_prepend_file= -l \
+    "$TEST/include/settings.php"
+
+php -d auto_prepend_file= -l \
+    "$TEST/validate-power-settings.php"
+
 echo "PASS - Isolated job environment verified"
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":true}' \
+    > "$TEST/settings.json"
+
+php -d auto_prepend_file= \
+    "$TEST/validate-power-settings.php"
+
+echo "PASS - Isolated persistent settings enabled"
 
 chmod 755 "$TEST/"*.sh
 
@@ -356,4 +399,95 @@ touch "$RUNTIME/power-enabled"
 echo "PASS 18 - Dangling safety switch rejected"
 
 echo
-echo "SUCCESS - All 26 asynchronous start job tests passed"
+echo "=== Persistent Power Settings Tests ==="
+
+wait_for_completion
+
+rm -f -- "$TEST/worker-running"
+
+cp -- "$STATE" "$TEST/settings-state-before.json"
+cp -- "$HISTORY" "$TEST/settings-history-before.json"
+cp -- "$RUNTIME/operation.log" "$TEST/settings-log-before.txt"
+
+assert_settings_blocked() {
+    [[ -f "$RUNTIME/power-enabled" ]]
+    [[ ! -L "$RUNTIME/power-enabled" ]]
+
+    expect_exit 77 server_start test-server "$REVISION"
+
+    cmp "$STATE" "$TEST/settings-state-before.json"
+    cmp "$HISTORY" "$TEST/settings-history-before.json"
+    cmp "$RUNTIME/operation.log" "$TEST/settings-log-before.txt"
+
+    [[ ! -e "$TEST/worker-running" ]]
+
+    (
+        exec 7>>"$RUNTIME/worker.lock"
+        flock -n 7
+    )
+}
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":false}' \
+    > "$TEST/settings.json"
+
+assert_settings_blocked
+
+echo "PASS 27 - Disabled persistent settings rejected"
+
+rm -- "$TEST/settings.json"
+
+assert_settings_blocked
+
+echo "PASS 28 - Missing persistent settings rejected"
+
+printf '%s\n' '{invalid' > "$TEST/settings.json"
+
+assert_settings_blocked
+
+echo "PASS 29 - Invalid persistent settings rejected"
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":true}' \
+    > "$TEST/settings.json"
+
+mv -- "$TEST/settings.json" "$TEST/settings-target.json"
+ln -s "$TEST/settings-target.json" "$TEST/settings.json"
+
+assert_settings_blocked
+
+echo "PASS 30 - Persistent settings symlink rejected"
+
+rm -- "$TEST/settings.json"
+mv -- "$TEST/settings-target.json" "$TEST/settings.json"
+
+mkdir "$TEST/unavailable-mount"
+
+sed -i \
+    "s|string \$mountpoint = '/'|string \$mountpoint = '$TEST/unavailable-mount'|" \
+    "$TEST/include/settings.php"
+
+grep -Fq "string \$mountpoint = '$TEST/unavailable-mount'" \
+    "$TEST/include/settings.php"
+
+assert_settings_blocked
+
+echo "PASS 31 - Persistent settings storage unavailable"
+
+sed -i \
+    "s|string \$mountpoint = '$TEST/unavailable-mount'|string \$mountpoint = '/'|" \
+    "$TEST/include/settings.php"
+
+php -d auto_prepend_file= \
+    "$TEST/validate-power-settings.php"
+
+cmp "$STATE" "$TEST/settings-state-before.json"
+cmp "$HISTORY" "$TEST/settings-history-before.json"
+cmp "$RUNTIME/operation.log" "$TEST/settings-log-before.txt"
+
+[[ ! -e "$TEST/worker-running" ]]
+
+echo "PASS 32 - Rejected jobs preserve runtime and history"
+
+echo
+echo "SUCCESS - All 32 asynchronous start job tests passed"

@@ -14,6 +14,12 @@ trap 'rm -rf -- "$TEST"' EXIT
 mkdir -p "$RUNTIME" "$TEST/state"
 
 cp "$SOURCE/jobs.php" "$TEST/"
+cp "$SOURCE/settings.php" "$TEST/"
+
+sed -i \
+    -e "s|/boot/config/plugins/remote.server.manager/settings.json|$TEST/settings.json|g" \
+    -e "s|'/boot'|'/'|g" \
+    "$TEST/settings.php"
 
 sed -i \
     "s|/run/remote-server-manager|$RUNTIME|g" \
@@ -35,10 +41,13 @@ grep -F "$TEST/mock-launcher.sh" "$TEST/jobs.php"
 grep -F "$TEST/state" "$TEST/jobs.php"
 
 if grep -En '/boot|/mnt/cache|/mnt/remotes|/run/remote-server-manager|/usr/local/emhttp/plugins' \
-    "$TEST/jobs.php"; then
+    "$TEST/jobs.php" "$TEST/settings.php"; then
     echo "FAIL - Production path detected"
     exit 1
 fi
+
+grep -Fq "$TEST/settings.json" "$TEST/settings.php"
+grep -Fq "string \$mountpoint = '/'" "$TEST/settings.php"
 
 echo "PASS - API test environment isolated"
 
@@ -124,6 +133,10 @@ echo "PASS - Complete power history returned"
 
 echo
 echo "=== Test 3 - Safety Switch Enabled ==="
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":true}' \
+    > "$TEST/settings.json"
 
 touch "$RUNTIME/power-enabled"
 
@@ -213,4 +226,232 @@ api_status | jq -e '
 echo "PASS - Generic server history returned"
 
 echo
-echo "SUCCESS - All 8 API regression tests passed"
+assert_power_disabled() {
+    api_status | jq -e '
+        .http_code == 200 and
+        .response.ok == true and
+        .response.power_enabled == false
+    ' >/dev/null
+}
+
+echo "=== Test 9 - Persistent Setting Disabled ==="
+
+touch "$RUNTIME/power-enabled"
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":false}' \
+    > "$TEST/settings.json"
+
+assert_power_disabled
+echo "PASS - Disabled persistent setting enforced"
+
+echo
+echo "=== Test 10 - Missing Persistent Settings ==="
+
+rm -- "$TEST/settings.json"
+
+assert_power_disabled
+echo "PASS - Missing settings rejected"
+
+echo
+echo "=== Test 11 - Invalid Persistent Settings ==="
+
+printf '%s\n' '{invalid' > "$TEST/settings.json"
+
+assert_power_disabled
+echo "PASS - Invalid settings rejected"
+
+echo
+echo "=== Test 12 - Dangling Runtime Symlink ==="
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":true}' \
+    > "$TEST/settings.json"
+
+rm -- "$RUNTIME/power-enabled"
+ln -s nonexistent "$RUNTIME/power-enabled"
+
+assert_power_disabled
+echo "PASS - Dangling runtime symlink rejected"
+
+echo
+echo "=== Test 13 - Runtime Marker Directory ==="
+
+rm -- "$RUNTIME/power-enabled"
+mkdir "$RUNTIME/power-enabled"
+
+assert_power_disabled
+echo "PASS - Runtime marker directory rejected"
+
+echo
+echo "=== Test 14 - Persistent Settings Symlink ==="
+
+rmdir "$RUNTIME/power-enabled"
+touch "$RUNTIME/power-enabled"
+
+mv -- "$TEST/settings.json" "$TEST/settings-target.json"
+ln -s "$TEST/settings-target.json" "$TEST/settings.json"
+
+assert_power_disabled
+echo "PASS - Persistent settings symlink rejected"
+
+echo
+echo "=== Power State Matrix ==="
+
+SETTINGS="$TEST/settings.json"
+MARKER="$RUNTIME/power-enabled"
+
+rm -f -- "$SETTINGS" "$MARKER"
+
+PASSED=14
+
+assert_power_state() {
+    local PERSISTENT="$1"
+    local RUNTIME_STATE="$2"
+    local ENABLED="$3"
+
+    api_status | jq -e \
+        --arg persistent "$PERSISTENT" \
+        --arg runtime "$RUNTIME_STATE" \
+        --argjson enabled "$ENABLED" '
+            .http_code == 200 and
+            .response.ok == true and
+            .response.power_persistent_state == $persistent and
+            .response.power_runtime_state == $runtime and
+            .response.power_enabled == $enabled
+        ' >/dev/null
+
+    PASSED=$((PASSED + 1))
+
+    printf 'PASS %02d - Persistent=%s Runtime=%s Enabled=%s\n' \
+        "$PASSED" "$PERSISTENT" "$RUNTIME_STATE" "$ENABLED"
+}
+
+for PERSISTENT in enabled disabled missing invalid unavailable; do
+
+    rm -f -- "$SETTINGS"
+
+    case "$PERSISTENT" in
+        enabled)
+            printf '{"schema_version":1,"power_enabled":true}\n' \
+                > "$SETTINGS"
+            ;;
+        disabled)
+            printf '{"schema_version":1,"power_enabled":false}\n' \
+                > "$SETTINGS"
+            ;;
+        missing)
+            ;;
+        invalid)
+            printf 'invalid-json\n' > "$SETTINGS"
+            ;;
+        unavailable)
+            mkdir "$TEST/unmounted"
+
+            cp "$TEST/settings.php" "$TEST/settings.available.php"
+
+            sed -i \
+                "s|string \\\$mountpoint = '/'|string \\\$mountpoint = '$TEST/unmounted'|g" \
+                "$TEST/settings.php"
+
+            [[ "$(grep -Fc "string \$mountpoint = '$TEST/unmounted'" \
+                "$TEST/settings.php")" -eq 2 ]]
+
+            if mountpoint -q "$TEST/unmounted"; then
+                echo "FAIL - Unexpected mounted test directory"
+                exit 1
+            fi
+            ;;
+    esac
+
+    for RUNTIME_STATE in present absent invalid; do
+
+        rm -f -- "$MARKER"
+
+        case "$RUNTIME_STATE" in
+            present)
+                touch "$MARKER"
+                ;;
+            absent)
+                ;;
+            invalid)
+                ln -s nonexistent "$MARKER"
+                ;;
+        esac
+
+        ENABLED=false
+
+        if [[ "$PERSISTENT" == "enabled" &&
+              "$RUNTIME_STATE" == "present" ]]; then
+            ENABLED=true
+        fi
+
+        assert_power_state \
+            "$PERSISTENT" \
+            "$RUNTIME_STATE" \
+            "$ENABLED"
+
+    done
+
+    if [[ "$PERSISTENT" == "unavailable" ]]; then
+        mv "$TEST/settings.available.php" "$TEST/settings.php"
+        rmdir "$TEST/unmounted"
+    fi
+
+done
+
+echo
+echo "=== Additional Filesystem Validation ==="
+
+rm -f -- "$SETTINGS" "$MARKER"
+
+touch "$MARKER"
+
+mkdir "$SETTINGS"
+assert_power_state invalid present false
+rmdir "$SETTINGS"
+
+ln -s nonexistent "$SETTINGS"
+assert_power_state invalid present false
+rm "$SETTINGS"
+
+ln -s "$TEST/settings-target.json" "$SETTINGS"
+assert_power_state invalid present false
+rm "$SETTINGS"
+
+printf '{"schema_version":1,"power_enabled":true}\n' \
+    > "$SETTINGS"
+
+rm "$MARKER"
+mkdir "$MARKER"
+
+assert_power_state enabled invalid false
+
+rmdir "$MARKER"
+
+echo
+echo "=== Pending Operation State ==="
+
+touch "$MARKER"
+touch "$TEST/state/server-start.pending"
+
+api_status | jq -e '
+    .http_code == 200 and
+    .response.ok == true and
+    .response.power_enabled == true and
+    .response.power_persistent_state == "enabled" and
+    .response.power_runtime_state == "present" and
+    .response.power_pending == true
+' >/dev/null
+
+PASSED=$((PASSED + 1))
+printf 'PASS %02d - Pending state reported independently\n' "$PASSED"
+
+rm "$TEST/state/server-start.pending"
+
+flock -n "$RUNTIME/worker.lock" true
+
+[[ "$PASSED" -eq 34 ]]
+
+echo
+echo "SUCCESS - All $PASSED API regression tests passed"

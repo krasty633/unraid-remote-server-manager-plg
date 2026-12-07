@@ -27,10 +27,33 @@ sed \
     -e 's|mountpoint -q /boot|mountpoint -q /|g' \
     "$SOURCE/server-start.sh" > "$TEST/scripts/server-start.sh"
 
+mkdir -p "$TEST/include"
+
+cp "$SOURCE/validate-power-settings.php" "$TEST/scripts/"
+cp "$SOURCE/../include/settings.php" "$TEST/include/"
+
+sed -i \
+    -e "s|/boot/config/plugins/remote.server.manager/settings.json|$TEST/persistent/settings.json|g" \
+    -e "s|'/boot'|'/'|g" \
+    "$TEST/include/settings.php"
+
 touch "$TEST/persistent/secrets/credentials.conf"
 
 cat > "$TEST/bin/php" <<'MOCK'
 #!/bin/bash
+
+case "${3:-}" in
+    "$TEST/scripts/validate-power-settings.php")
+        echo "settings-validation" >> "$TEST/events"
+        exec /usr/bin/php "$@"
+        ;;
+    "$TEST/scripts/start-profile.php")
+        ;;
+    *)
+        echo "ERROR - Unexpected PHP invocation" >&2
+        exit 64
+        ;;
+esac
 
 if [[ "${MOCK_PROFILE_FAIL:-0}" == 1 ]]; then
     exit 1
@@ -78,6 +101,12 @@ kvm_verify_port() {
 kvm_wait_for_atx() {
     [[ "${MOCK_ATX_FAIL:-0}" == 0 ]] || return 1
 
+    if [[ "${MOCK_ATX_SETTINGS_CHANGE:-0}" == 1 ]]; then
+        printf '%s\n' \
+            '{"schema_version":1,"power_enabled":false}' \
+            > "$TEST/persistent/settings.json"
+    fi
+
     jq -n --arg power "$(cat "$TEST/power")" \
         '{enabled:true,busy:false,power:$power}'
 }
@@ -112,8 +141,14 @@ MOCK
 cat > "$TEST/bin/mountpoint" <<'MOCK'
 #!/bin/bash
 
-[[ "$#" -eq 2 && "$1" == "-q" && "$2" == "/" ]] ||
-    exit 1
+[[ "${1:-}" == "-q" ]] || exit 1
+shift
+
+if [[ "${1:-}" == "--" ]]; then
+    shift
+fi
+
+[[ "$#" -eq 1 && "$1" == "/" ]] || exit 1
 
 [[ ! -e "$TEST/boot-unavailable" ]]
 MOCK
@@ -129,6 +164,11 @@ fi
 [[ "${MOCK_SYNC_FAIL:-0}" == 0 ]] || exit 1
 
 case "${MOCK_SYNC_CHANGE:-none}" in
+    settings)
+        printf '%s\n' \
+            '{"schema_version":1,"power_enabled":false}' \
+            > "$TEST/persistent/settings.json"
+        ;;
     boot)
         touch "$TEST/boot-unavailable"
         ;;
@@ -174,7 +214,9 @@ grep -Fq "$TEST/bin/ping" "$WORKER"
 
 if grep -En \
     '/mnt/cache|/mnt/remotes|/boot/config|/run/remote-server-manager|/var/lock/unraid2-control.lock|/usr/local/emhttp/plugins/remote.server.manager' \
-    "$WORKER"
+    "$WORKER" \
+    "$TEST/include/settings.php" \
+    "$TEST/scripts/validate-power-settings.php"
 then
     echo "FAIL - Production path detected"
     exit 1
@@ -182,10 +224,32 @@ fi
 
 bash -n "$WORKER"
 
+grep -Fq "$TEST/persistent/settings.json" \
+    "$TEST/include/settings.php"
+
+grep -Fq "string \$mountpoint = '/'" \
+    "$TEST/include/settings.php"
+
+grep -Fxq "require_once __DIR__ . '/../include/settings.php';" \
+    "$TEST/scripts/validate-power-settings.php"
+
+[[ "$(grep -c 'validate-power-settings.php' "$WORKER")" -eq 3 ]]
+
+/usr/bin/php -d auto_prepend_file= -l "$TEST/include/settings.php"
+/usr/bin/php -d auto_prepend_file= -l "$TEST/scripts/validate-power-settings.php"
+
 echo "PASS - Isolated worker environment verified"
 
 reset_mock() {
     rm -f "$TEST/persistent/state/"*.pending
+
+    rm -f -- "$TEST/persistent/settings.json"
+
+    printf '%s\n' \
+        '{"schema_version":1,"power_enabled":true}' \
+        > "$TEST/persistent/settings.json"
+
+    unset MOCK_ATX_SETTINGS_CHANGE
     touch "$TEST/runtime/power-enabled"
     echo "off" > "$TEST/power"
     echo "UNREACHABLE" > "$TEST/network"
@@ -536,4 +600,142 @@ grep -Fq "Start refused - network status: ONLINE" \
 echo "PASS 32 - Cleanup sync failure reported and repeat click prevented"
 
 echo
-echo "SUCCESS - All 32 server start worker tests passed"
+echo "=== Persistent Settings Checkpoints ==="
+
+assert_validations() {
+    local EXPECTED="$1"
+    local ACTUAL
+
+    ACTUAL=$(grep -c '^settings-validation$' "$TEST/events" || true)
+
+    [[ "$ACTUAL" == "$EXPECTED" ]] || {
+        echo "FAIL - Expected $EXPECTED settings validations, got $ACTUAL"
+        cat "$TEST/output"
+        exit 1
+    }
+}
+
+assert_settings_failure() {
+    expect_failure
+    assert_clicks 0
+
+    grep -Fq \
+        'Persistent power management setting disabled or invalid' \
+        "$TEST/output"
+
+    [[ -f "$TEST/runtime/power-enabled" ]]
+    [[ ! -L "$TEST/runtime/power-enabled" ]]
+}
+
+assert_initial_rejection() {
+    assert_settings_failure
+    assert_validations 1
+
+    [[ ! -e "$PENDING" && ! -L "$PENDING" ]]
+
+    if grep -Fxq 'login' "$TEST/events"; then
+        echo "FAIL - KVM login attempted"
+        exit 1
+    fi
+}
+
+reset_mock
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":false}' \
+    > "$TEST/persistent/settings.json"
+
+assert_initial_rejection
+
+echo "PASS 33 - Disabled settings rejected before KVM login"
+
+reset_mock
+
+rm -- "$TEST/persistent/settings.json"
+
+assert_initial_rejection
+
+echo "PASS 34 - Missing settings rejected before KVM login"
+
+reset_mock
+
+printf '%s\n' '{invalid' \
+    > "$TEST/persistent/settings.json"
+
+assert_initial_rejection
+
+echo "PASS 35 - Invalid settings rejected before KVM login"
+
+reset_mock
+
+mv -- "$TEST/persistent/settings.json" \
+    "$TEST/settings-target.json"
+
+ln -s "$TEST/settings-target.json" \
+    "$TEST/persistent/settings.json"
+
+assert_initial_rejection
+
+rm -- "$TEST/persistent/settings.json"
+rm -- "$TEST/settings-target.json"
+
+echo "PASS 36 - Settings symlink rejected before KVM login"
+
+reset_mock
+
+export MOCK_ATX_SETTINGS_CHANGE=1
+
+assert_settings_failure
+assert_validations 2
+
+[[ ! -e "$PENDING" && ! -L "$PENDING" ]]
+
+grep -Fxq 'login' "$TEST/events"
+grep -Fxq 'logout' "$TEST/events"
+
+echo "PASS 37 - Settings change during ATX precheck prevents reservation"
+
+reset_mock
+
+export MOCK_SYNC_CHANGE=settings
+
+assert_settings_failure
+assert_validations 3
+
+[[ -s "$PENDING" ]]
+
+grep -Fxq 'sync' "$TEST/events"
+grep -Fxq 'logout' "$TEST/events"
+
+echo "PASS 38 - Settings change during sync prevents power command"
+
+unset MOCK_SYNC_CHANGE
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":true}' \
+    > "$TEST/persistent/settings.json"
+
+expect_failure
+assert_clicks 0
+
+[[ -s "$PENDING" ]]
+
+grep -Fq 'Unresolved power operation exists' \
+    "$TEST/output"
+
+echo "PASS 39 - Re-enabling settings cannot bypass pending protection"
+
+reset_mock
+
+run_worker
+assert_clicks 1
+assert_validations 3
+
+[[ ! -e "$PENDING" && ! -L "$PENDING" ]]
+
+grep -Fxq 'logout' "$TEST/events"
+
+echo "PASS 40 - Valid settings pass all three checkpoints"
+
+echo
+echo "SUCCESS - All 40 server start worker tests passed"

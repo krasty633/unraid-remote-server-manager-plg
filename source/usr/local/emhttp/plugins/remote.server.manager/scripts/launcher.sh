@@ -33,6 +33,9 @@ flock -n 9 || exit 75
 
 [[ -f "$POWER_ENABLE" && ! -L "$POWER_ENABLE" ]] || exit 77
 
+/usr/bin/php -d auto_prepend_file= \
+    "$SCRIPT_DIR/validate-power-settings.php" || exit 77
+
 mountpoint -q /boot || exit 69
 
 [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&

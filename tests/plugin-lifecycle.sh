@@ -3,8 +3,10 @@ set -euo pipefail
 umask 077
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PLG="$REPO/dist/remote.server.manager.plg"
-PACKAGE="remote.server.manager-0.6.0_dev-noarch-1.txz"
+SOURCE="$REPO/source/usr/local/emhttp/plugins/remote.server.manager"
+TEMPLATE="$REPO/packaging/remote.server.manager.plg.in"
+VERSION="0.6.1-dev"
+PACKAGE="remote.server.manager-0.6.1_dev-noarch-1.txz"
 
 TEST="$(mktemp -d /tmp/rsm-lifecycle.XXXXXX)"
 trap 'rm -rf -- "$TEST"' EXIT
@@ -12,7 +14,57 @@ trap 'rm -rf -- "$TEST"' EXIT
 export TEST
 export PATH="$TEST/bin:$PATH"
 
-mkdir -p "$TEST/bin"
+mkdir -p "$TEST/bin" "$TEST/fixtures"
+
+export VERSION
+
+PLG="$TEST/fixtures/remote.server.manager.plg"
+
+printf '%s\n' "isolated lifecycle test package" \
+    > "$TEST/fixtures/$PACKAGE"
+
+CHECKSUM=$(sha256sum "$TEST/fixtures/$PACKAGE" | awk '{print $1}')
+
+sed \
+    -e "s|@VERSION@|$VERSION|g" \
+    -e "s|@PACKAGE@|$PACKAGE|g" \
+    -e "s|@PACKAGE_ID@|${PACKAGE%.txz}|g" \
+    -e "s|@SHA256@|$CHECKSUM|g" \
+    "$TEMPLATE" > "$PLG"
+
+cp "$SOURCE/scripts/validate-power-settings.php" \
+    "$TEST/fixtures/validate-power-settings.php"
+
+sed \
+    -e "s|/boot/config/plugins/remote.server.manager/settings.json|$TEST/boot/config/plugins/remote.server.manager/settings.json|g" \
+    -e "s|'/boot'|'$TEST/boot'|g" \
+    "$SOURCE/include/settings.php" \
+    > "$TEST/fixtures/settings.php"
+
+grep -Fq "$TEST/boot/config/plugins/remote.server.manager/settings.json" \
+    "$TEST/fixtures/settings.php"
+
+grep -Fq "string \$mountpoint = '$TEST/boot'" \
+    "$TEST/fixtures/settings.php"
+
+grep -Fq "__DIR__ . '/../include/settings.php'" \
+    "$TEST/fixtures/validate-power-settings.php"
+
+if grep -En \
+    "['\"]/(boot|run|mnt|usr/local/emhttp)/" \
+    "$TEST/fixtures/settings.php" \
+    "$TEST/fixtures/validate-power-settings.php"
+then
+    echo "FAIL - Production path in settings fixture"
+    exit 1
+fi
+
+for FILE in settings validate-power-settings; do
+    /usr/bin/php -d auto_prepend_file= \
+        -l "$TEST/fixtures/$FILE.php"
+done
+
+echo "PASS - Current descriptor and settings fixtures prepared"
 
 PASS=0
 FAIL=0
@@ -117,9 +169,23 @@ done
 
 PLUGIN="$TEST/plugins/remote.server.manager"
 
-mkdir -p "$PLUGIN/scripts"
+mkdir -p "$PLUGIN/scripts" "$PLUGIN/include"
 
-echo "Version 0.6.0-dev" > "$PLUGIN/RemoteServerManager.page"
+cp "$TEST/fixtures/settings.php" \
+    "$PLUGIN/include/settings.php"
+
+cp "$TEST/fixtures/validate-power-settings.php" \
+    "$PLUGIN/scripts/validate-power-settings.php"
+
+if [[ -e "$TEST/missing-validator" ]]; then
+    rm "$PLUGIN/scripts/validate-power-settings.php"
+fi
+
+if [[ -e "$TEST/missing-settings-module" ]]; then
+    rm "$PLUGIN/include/settings.php"
+fi
+
+echo "Version $VERSION" > "$PLUGIN/RemoteServerManager.page"
 if [[ ! -e "$TEST/missing-readme" ]]; then
     echo "**Remote Server Manager**" > "$PLUGIN/README.md"
 fi
@@ -178,6 +244,8 @@ reset_case() {
         "$TEST/package-failure" \
         "$TEST/missing-readme" \
         "$TEST/create-safety-symlink" \
+        "$TEST/missing-validator" \
+        "$TEST/missing-settings-module" \
         "$TEST/package-calls"
 
     mkdir -p \
@@ -193,7 +261,7 @@ reset_case() {
     printf "PPid:\t1\n" > "$TEST/proc/100/status"
     echo "history-test-data" > "$TEST/runtime/last-power.json"
 
-    cp "$REPO/dist/$PACKAGE" \
+    cp "$TEST/fixtures/$PACKAGE" \
         "$TEST/boot/config/plugins/remote.server.manager/"
 
     echo "registry-test-data" > \
@@ -358,7 +426,7 @@ run_case "Install: Boot unavailable" install 1 0
 reset_case
 touch "$TEST/cache-unavailable"
 mkdir -p "$TEST/plugins/remote.server.manager"
-echo "Version 0.6.0-dev" > \
+echo "Version $VERSION" > \
     "$TEST/plugins/remote.server.manager/RemoteServerManager.page"
 touch "$TEST/packages/${PACKAGE%.txz}"
 run_case "Install: Same version without cache" install 0 1
@@ -525,6 +593,236 @@ reset_case
 touch "$TEST/create-safety-symlink"
 run_case "Install: Safety symlink after upgrade" \
     install 1 1 "Power management unexpectedly enabled"
+
+echo
+echo "=== Persistent Power Settings Lifecycle Tests ==="
+
+SETTINGS="$TEST/boot/config/plugins/remote.server.manager/settings.json"
+POWER_MARKER="$TEST/runtime/power-enabled"
+PENDING="$TEST/boot/config/plugins/remote.server.manager/state/server-start.pending"
+
+write_settings() {
+    printf '{"schema_version":1,"power_enabled":%s}\n' \
+        "$1" > "$SETTINGS"
+    chmod 600 "$SETTINGS"
+}
+
+assert_power_state() {
+    local EXPECTED="$1"
+
+    if [[ "$EXPECTED" == "ENABLED" ]]; then
+        [[ -f "$POWER_MARKER" && ! -L "$POWER_MARKER" ]]
+        [[ "$(stat -c '%a' "$POWER_MARKER")" == "600" ]]
+    else
+        [[ ! -e "$POWER_MARKER" && ! -L "$POWER_MARKER" ]]
+    fi
+}
+
+for CONTEXT in Boot Live; do
+
+    reset_case
+    if [[ "$CONTEXT" == "Boot" ]]; then
+        boot_context
+    fi
+
+    write_settings true
+    BEFORE=$(sha256sum "$SETTINGS")
+
+    run_case "$CONTEXT: Enabled settings restored" \
+        install 0 1 "Power management: ENABLED"
+
+    assert_power_state ENABLED
+    [[ "$(sha256sum "$SETTINGS")" == "$BEFORE" ]]
+
+    reset_case
+    if [[ "$CONTEXT" == "Boot" ]]; then
+        boot_context
+    fi
+
+    write_settings false
+    BEFORE=$(sha256sum "$SETTINGS")
+
+    run_case "$CONTEXT: Disabled settings respected" \
+        install 0 1 "Power management: DISABLED"
+
+    assert_power_state DISABLED
+    [[ "$(sha256sum "$SETTINGS")" == "$BEFORE" ]]
+
+    reset_case
+    if [[ "$CONTEXT" == "Boot" ]]; then
+        boot_context
+    fi
+
+    run_case "$CONTEXT: Missing settings remain disabled" \
+        install 0 1 "Power management: DISABLED"
+
+    assert_power_state DISABLED
+    [[ ! -e "$SETTINGS" && ! -L "$SETTINGS" ]]
+
+    reset_case
+    if [[ "$CONTEXT" == "Boot" ]]; then
+        boot_context
+    fi
+
+    printf 'invalid-json\n' > "$SETTINGS"
+    BEFORE=$(sha256sum "$SETTINGS")
+
+    run_case "$CONTEXT: Invalid JSON remains disabled" \
+        install 0 1 "Power management: DISABLED"
+
+    assert_power_state DISABLED
+    [[ "$(sha256sum "$SETTINGS")" == "$BEFORE" ]]
+
+    reset_case
+    if [[ "$CONTEXT" == "Boot" ]]; then
+        boot_context
+    fi
+
+    printf '{"schema_version":2,"power_enabled":true}\n' \
+        > "$SETTINGS"
+
+    run_case "$CONTEXT: Unsupported schema remains disabled" \
+        install 0 1 "Power management: DISABLED"
+
+    assert_power_state DISABLED
+
+    reset_case
+    if [[ "$CONTEXT" == "Boot" ]]; then
+        boot_context
+    fi
+
+    printf '{"schema_version":1,"power_enabled":"true"}\n' \
+        > "$SETTINGS"
+
+    run_case "$CONTEXT: Invalid setting type remains disabled" \
+        install 0 1 "Power management: DISABLED"
+
+    assert_power_state DISABLED
+
+    reset_case
+    if [[ "$CONTEXT" == "Boot" ]]; then
+        boot_context
+    fi
+
+    write_settings true
+    mv "$SETTINGS" "$TEST/settings-target.json"
+    ln -s "$TEST/settings-target.json" "$SETTINGS"
+
+    BEFORE=$(sha256sum "$TEST/settings-target.json")
+
+    run_case "$CONTEXT: Settings symlink remains disabled" \
+        install 0 1 "Power management: DISABLED"
+
+    assert_power_state DISABLED
+    [[ -L "$SETTINGS" ]]
+    [[ "$(sha256sum "$TEST/settings-target.json")" == "$BEFORE" ]]
+
+    reset_case
+    if [[ "$CONTEXT" == "Boot" ]]; then
+        boot_context
+    fi
+
+    ln -s nonexistent "$SETTINGS"
+
+    run_case "$CONTEXT: Dangling settings symlink remains disabled" \
+        install 0 1 "Power management: DISABLED"
+
+    assert_power_state DISABLED
+    [[ -L "$SETTINGS" ]]
+    [[ "$(readlink "$SETTINGS")" == "nonexistent" ]]
+
+done
+
+reset_case
+boot_context
+write_settings true
+printf 'pending-test-data\n' > "$PENDING"
+
+BEFORE=$(sha256sum "$SETTINGS" "$PENDING")
+
+run_case "Boot: Pending operation prevents restoration" \
+    install 0 1 "Power management: DISABLED"
+
+assert_power_state DISABLED
+[[ "$(sha256sum "$SETTINGS" "$PENDING")" == "$BEFORE" ]]
+
+reset_case
+boot_context
+write_settings true
+ln -s nonexistent "$PENDING"
+
+run_case "Boot: Pending symlink prevents restoration" \
+    install 0 1 "Power management: DISABLED"
+
+assert_power_state DISABLED
+[[ -L "$PENDING" ]]
+[[ "$(readlink "$PENDING")" == "nonexistent" ]]
+
+reset_case
+boot_context
+write_settings true
+rmdir "$(dirname "$PENDING")"
+
+run_case "Boot: Missing state directory prevents restoration" \
+    install 0 1 "Power management: DISABLED"
+
+assert_power_state DISABLED
+
+reset_case
+boot_context
+write_settings true
+touch "$TEST/boot-unavailable"
+
+run_case "Boot: Storage unavailable with enabled settings" \
+    install 1 0
+
+assert_power_state DISABLED
+
+reset_case
+write_settings true
+touch "$TEST/missing-validator"
+
+run_case "Install: Missing settings validator" \
+    install 1 1 "Power settings validator unavailable"
+
+assert_power_state DISABLED
+
+reset_case
+write_settings true
+touch "$TEST/missing-settings-module"
+
+run_case "Install: Missing settings module" \
+    install 1 1 "Settings module unavailable"
+
+assert_power_state DISABLED
+
+for VALUE in true false; do
+
+    reset_case
+    write_settings "$VALUE"
+    BEFORE=$(sha256sum "$SETTINGS")
+
+    run_case "Remove: Persistent setting $VALUE preserved" \
+        remove 0 1
+
+    assert_power_state DISABLED
+    [[ "$(sha256sum "$SETTINGS")" == "$BEFORE" ]]
+
+    rm -f "$TEST/package-calls"
+
+    if [[ "$VALUE" == "true" ]]; then
+        EXPECTED_STATE="ENABLED"
+    else
+        EXPECTED_STATE="DISABLED"
+    fi
+
+    run_case "Reinstall: Persistent setting $VALUE restored" \
+        install 0 1 "Power management: $EXPECTED_STATE"
+
+    assert_power_state "$EXPECTED_STATE"
+    [[ "$(sha256sum "$SETTINGS")" == "$BEFORE" ]]
+
+done
 
 echo
 echo "=== Test Summary ==="

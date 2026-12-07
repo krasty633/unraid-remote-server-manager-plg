@@ -17,6 +17,17 @@ mkdir -p "$RUNTIME" "$TEST/state"
 echo "=== Prepare Isolated Test Environment ==="
 
 cp "$SOURCE"/{launcher,worker,history}.sh "$TEST/"
+cp "$SOURCE/validate-power-settings.php" "$TEST/"
+cp "$SOURCE/../include/settings.php" "$TEST/"
+
+sed -i \
+    "s|/../include/settings.php|/settings.php|" \
+    "$TEST/validate-power-settings.php"
+
+sed -i \
+    -e "s|/boot/config/plugins/remote.server.manager/settings.json|$TEST/settings.json|g" \
+    -e "s|'/boot'|'/'|g" \
+    "$TEST/settings.php"
 
 sed -i \
     -e "s|^RUNTIME=.*|RUNTIME=\"$RUNTIME\"|" \
@@ -76,7 +87,9 @@ if grep -En \
     '/boot|/mnt/cache|/mnt/remotes|/run/remote-server-manager|/usr/local/emhttp/plugins|/var/lock/unraid2-control.lock' \
     "$TEST/launcher.sh" \
     "$TEST/worker.sh" \
-    "$TEST/history.sh"
+    "$TEST/history.sh" \
+    "$TEST/settings.php" \
+    "$TEST/validate-power-settings.php"
 then
     echo "FAIL - Production path detected"
     exit 1
@@ -84,7 +97,30 @@ fi
 
 [[ ! -e "$TEST/providers" ]]
 
+grep -Fq "$TEST/settings.json" "$TEST/settings.php"
+
+grep -Fq "string \$mountpoint = '/'" \
+    "$TEST/settings.php"
+
+grep -Fxq "require_once __DIR__ . '/settings.php';" \
+    "$TEST/validate-power-settings.php"
+
+grep -Fq '"$SCRIPT_DIR/validate-power-settings.php"' \
+    "$TEST/launcher.sh"
+
+php -d auto_prepend_file= -l "$TEST/settings.php"
+php -d auto_prepend_file= -l "$TEST/validate-power-settings.php"
+
 echo "PASS - History test environment isolated"
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":true}' \
+    > "$TEST/settings.json"
+
+php -d auto_prepend_file= \
+    "$TEST/validate-power-settings.php"
+
+echo "PASS - Isolated persistent settings enabled"
 
 touch "$RUNTIME/power-enabled"
 
@@ -288,10 +324,66 @@ echo "=== Test 8 - History File Permissions ==="
 echo "PASS - History permissions 600"
 
 echo
-echo "=== Test Summary ==="
-echo "Passed: 8"
-echo "Failed: 0"
-echo "Total:  8"
+assert_settings_blocked() {
+    local BEFORE
+    local RC=0
+
+    BEFORE=$(snapshot)
+
+    bash "$TEST/launcher.sh" \
+        server_start test-server-a "$REVISION" || RC=$?
+
+    [[ "$RC" -eq 77 ]]
+    [[ "$BEFORE" == "$(snapshot)" ]]
+}
+
+echo "=== Test 9 - Persistent Settings Disabled ==="
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":false}' \
+    > "$TEST/settings.json"
+
+assert_settings_blocked
+
+echo "PASS - Disabled persistent settings block launcher"
 
 echo
-echo "SUCCESS - All 8 lifecycle tests passed"
+echo "=== Test 10 - Persistent Settings Missing ==="
+
+rm -- "$TEST/settings.json"
+
+assert_settings_blocked
+
+echo "PASS - Missing persistent settings block launcher"
+
+echo
+echo "=== Test 11 - Invalid Persistent Settings ==="
+
+printf '%s\n' '{invalid' > "$TEST/settings.json"
+
+assert_settings_blocked
+
+echo "PASS - Invalid persistent settings block launcher"
+
+echo
+echo "=== Test 12 - Persistent Settings Symlink ==="
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":true}' \
+    > "$TEST/settings.json"
+
+mv -- "$TEST/settings.json" "$TEST/settings-target.json"
+ln -s "$TEST/settings-target.json" "$TEST/settings.json"
+
+assert_settings_blocked
+
+echo "PASS - Persistent settings symlink blocks launcher"
+
+echo
+echo "=== Test Summary ==="
+echo "Passed: 12"
+echo "Failed: 0"
+echo "Total:  12"
+
+echo
+echo "SUCCESS - All 12 lifecycle tests passed"

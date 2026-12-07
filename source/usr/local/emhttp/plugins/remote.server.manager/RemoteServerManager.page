@@ -85,12 +85,29 @@ Title="Remote Server Manager"
 
 <div class="rsm-operation-panel">
     <h3>Operation Status</h3>
-    <span class="rsm-version">Version 0.6.0-dev</span>
+    <span class="rsm-version">Version 0.6.1-dev</span>
 
     <table class="rsm-operation-table">
         <tr>
-            <td>Safety Switch</td>
-            <td id="rsm-power-enabled">Unknown</td>
+            <td>Power Management</td>
+            <td>
+                <span id="rsm-power-enabled">Unknown</span>
+            </td>
+        </tr>
+        <tr>
+            <td>Persistent Setting</td>
+            <td id="rsm-power-persistent">Unknown</td>
+        </tr>
+        <tr>
+            <td>Runtime Marker</td>
+            <td id="rsm-power-runtime">Unknown</td>
+        </tr>
+        <tr>
+            <td>Power Management Control</td>
+            <td>
+                <button type="button" id="rsm-power-enable" disabled>Enable</button>
+                <button type="button" id="rsm-power-disable" disabled>Disable</button>
+            </td>
         </tr>
         <tr>
             <td>Pending Operation</td>

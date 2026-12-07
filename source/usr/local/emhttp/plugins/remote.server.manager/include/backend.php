@@ -33,8 +33,12 @@ require_once __DIR__ . "/network.php";
 require_once __DIR__ . "/kvm-api.php";
 require_once __DIR__ . "/kvm-switch-api.php";
 require_once __DIR__ . "/server-config-api.php";
+require_once __DIR__ . "/settings-api.php";
 
 switch ($_POST["action"] ?? "") {
+    case "power_settings_save":
+        powerSettingsSave();
+        break;
     case "server_config_get":
         serverConfigGet();
         break;

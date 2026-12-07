@@ -45,6 +45,18 @@ sed -i \
     "s|/boot/config/plugins/remote.server.manager/servers.json|$TEST/servers.json|g" \
     "$TEST/include/servers.php"
 
+# Isolate persistent power settings.
+sed -i \
+    -e "s|/boot/config/plugins/remote.server.manager/settings.json|$TEST/settings.json|g" \
+    -e "s|'/boot'|'/'|g" \
+    "$TEST/include/settings.php"
+
+grep -Fq "$TEST/settings.json" \
+    "$TEST/include/settings.php"
+
+grep -Fq "string \$mountpoint = '/'" \
+    "$TEST/include/settings.php"
+
 # Verify isolation before executing PHP.
 grep -Fq "$TEST/runtime" "$TEST/include/jobs.php"
 grep -Fq "$TEST/state" "$TEST/include/jobs.php"
@@ -62,7 +74,9 @@ if grep -Eq \
     '/run/remote-server-manager|/mnt/cache|/var/lock/unraid2-control.lock|/boot/config|/usr/local/emhttp/plugins/remote.server.manager' \
     "$TEST/include/jobs.php" \
     "$TEST/include/server-config-api.php" \
-    "$TEST/include/servers.php"
+    "$TEST/include/servers.php" \
+    "$TEST/include/settings.php" \
+    "$TEST/include/settings-api.php"
 then
     echo "FAIL - Production path detected"
     exit 1
@@ -202,21 +216,91 @@ check "Unknown action rejected" \
     "$(request '{"action":"invalid_action"}')" 400
 
 echo
-echo "=== Safety Switch ==="
+echo "=== Administrative Safety Decoupling ==="
+
+cp -- "$TEST/servers.json" "$TEST/servers.original"
+
+printf '%s\n' \
+    '{"schema_version":1,"power_enabled":true}' \
+    > "$TEST/settings.json"
+
+SETTINGS_HASH=$(sha256sum "$TEST/settings.json")
 
 touch "$TEST/runtime/power-enabled"
 
-check "Power management enabled" \
-    "$(request "$SAVE")" 409
+RESPONSE=$(request '{"action":"job_status"}')
 
-rm "$TEST/runtime/power-enabled"
+jq -e '
+    .http_status == 200 and
+    .response.power_enabled == true
+' <<< "$RESPONSE" >/dev/null
 
+echo "PASS - Effective power management enabled"
+PASSED=$((PASSED + 1))
+
+RESPONSE=$(request "$SAVE")
+
+check "Configuration save with power management enabled" \
+    "$RESPONSE" 200
+
+jq -e '.response.changed == true' \
+    <<< "$RESPONSE" >/dev/null
+
+jq -e '.servers[0].id == "test-server"' \
+    "$TEST/servers.json" >/dev/null
+
+[[ -f "$TEST/runtime/power-enabled" ]]
+[[ ! -L "$TEST/runtime/power-enabled" ]]
+[[ "$(sha256sum "$TEST/settings.json")" == "$SETTINGS_HASH" ]]
+
+echo "PASS - Power settings preserved during configuration save"
+PASSED=$((PASSED + 1))
+
+# Restore the original isolated registry and revision.
+cp -- "$TEST/servers.original" "$TEST/servers.json"
+rm -- "$TEST/servers.json.bak"
+
+[[ "$(sha256sum "$TEST/servers.json")" == "$ORIGINAL" ]]
+
+rm -- "$TEST/runtime/power-enabled"
 ln -s nonexistent "$TEST/runtime/power-enabled"
 
-check "Dangling safety switch blocks configuration" \
-    "$(request "$SAVE")" 409
+RESPONSE=$(request '{"action":"job_status"}')
 
-rm "$TEST/runtime/power-enabled"
+jq -e '
+    .http_status == 200 and
+    .response.power_enabled == false
+' <<< "$RESPONSE" >/dev/null
+
+echo "PASS - Invalid runtime marker disables power management"
+PASSED=$((PASSED + 1))
+
+RESPONSE=$(request "$SAVE")
+
+check "Configuration save with dangling runtime marker" \
+    "$RESPONSE" 200
+
+jq -e '.response.changed == true' \
+    <<< "$RESPONSE" >/dev/null
+
+[[ -L "$TEST/runtime/power-enabled" ]]
+[[ "$(sha256sum "$TEST/settings.json")" == "$SETTINGS_HASH" ]]
+
+echo "PASS - Invalid runtime marker and settings preserved"
+PASSED=$((PASSED + 1))
+
+# Reset isolated fixtures for the remaining regression tests.
+cp -- "$TEST/servers.original" "$TEST/servers.json"
+
+rm -- "$TEST/servers.json.bak"
+rm -- "$TEST/runtime/power-enabled"
+rm -- "$TEST/settings.json"
+rm -- "$TEST/servers.original"
+
+[[ "$(sha256sum "$TEST/servers.json")" == "$ORIGINAL" ]]
+[[ ! -e "$TEST/servers.json.bak" ]]
+
+echo "PASS - Original test fixtures restored"
 
 echo
 echo "=== Pending Operations ==="

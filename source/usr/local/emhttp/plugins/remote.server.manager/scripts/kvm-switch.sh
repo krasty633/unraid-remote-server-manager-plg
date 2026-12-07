@@ -44,10 +44,6 @@ flock -n 9 || exit 75
 /usr/bin/php -d auto_prepend_file= \
     "$REVISION_VALIDATOR" "$REVISION" || exit $?
 
-if [[ -e "$RUNTIME/power-enabled" || -L "$RUNTIME/power-enabled" ]]; then
-    echo "ERROR - Disable power management before switching" >&2
-    exit 77
-fi
 
 if [[ -e "$PENDING" || -L "$PENDING" ]]; then
     echo "ERROR - Unresolved server start operation" >&2

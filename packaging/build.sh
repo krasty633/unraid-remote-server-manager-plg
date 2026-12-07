@@ -6,7 +6,7 @@ umask 022
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 NAME="remote.server.manager"
-VERSION="0.6.0_dev"
+VERSION="0.6.1_dev"
 ARCH="noarch"
 BUILD="1"
 
