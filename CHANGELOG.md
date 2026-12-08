@@ -1,0 +1,92 @@
+# Changelog
+
+All notable changes to Remote Server Manager are
+documented in this file.
+
+The project is currently in its development phase.
+
+## [Unreleased]
+
+### Documentation
+
+- Added project README.
+- Added release changelog.
+
+## [0.6.1-dev] - 2026-12-07
+
+### Added
+
+- Persistent global power management configuration.
+- Explicit enable and disable controls.
+- Persistent and runtime power state reporting.
+- Power settings validation API.
+- Command-line power settings validator.
+- Power management restoration during plugin installation.
+- Additional automated regression tests.
+
+### Changed
+
+- Decoupled KVM switching from power management.
+- Decoupled server registry editing from power management.
+- Extended validation before remote power-on.
+- Improved handling of inconsistent power settings.
+- Improved plugin lifecycle validation.
+
+### Security
+
+- Added persistent configuration checks at multiple
+  power operation checkpoints.
+- Preserved pending-operation protection.
+- Improved fail-closed behavior when power settings
+  cannot be validated.
+
+### Validation
+
+- 21 regression test suites passed.
+- Physical remote power-on verified.
+- KVM switching verified with power management disabled.
+- Native plugin installation verified.
+- Persistent power settings verified after reboot.
+- Release backup and Git bundle restore verified.
+
+## [0.6.0-dev] - 2026-12-06
+
+### Changed
+
+- Removed legacy server control implementation.
+- Consolidated remote power-on operations.
+- Improved storage-independent plugin operation.
+- Improved server registry and operation coordination.
+- Strengthened pending-operation validation.
+- Improved native plugin installation and removal.
+
+### Removed
+
+- Legacy remote shutdown implementation.
+- Legacy controller dependencies.
+
+### Validation
+
+- Native plugin installation verified.
+- Physical remote power-on verified.
+- Operation locking verified.
+- Reboot persistence verified.
+- Release backup and Git bundle restore verified.
+
+## Earlier Development Releases
+
+The original development history is preserved in Git.
+
+| Version |
+| --- |
+| v0.5.1-dev |
+| v0.4.0-dev |
+| v0.3.0-dev |
+| v0.2.0-dev |
+| v0.1.4-dev |
+| v0.1.3-dev |
+| v0.1.1-dev |
+| v0.1.0-dev |
+
+Detailed changes for these versions can be inspected
+through their corresponding Git tags and commit history.
