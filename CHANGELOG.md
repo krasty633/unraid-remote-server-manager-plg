@@ -5,7 +5,26 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [Unreleased] - 0.7.2-dev
+## [Unreleased] - 0.8.0-dev
+
+### Added
+
+- MIT license.
+- GitHub Actions workflow that runs all test suites.
+- `VERSION` file as the single source of the version.
+
+### Changed
+
+- WebGUI uses Unraid dialogs (SweetAlert) instead of browser
+  pop-ups.
+- Clearer status labels: "Saved Setting", "Active Since Boot",
+  "Unconfirmed Start", "OUT OF SYNC".
+
+### Removed
+
+- Dead code for actions that no longer exist.
+
+## [0.7.2-dev] - 2026-12-21
 
 ### Security
 

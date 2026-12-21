@@ -172,7 +172,18 @@ function createEnvironment() {
         },
 
         confirm: () => confirmed,
-        alert: () => {}
+        alert: () => {},
+
+        // dialogs.js is loaded by the page; this mirrors its
+        // browser fallback.
+        rsmDialog: {
+            confirm: (message, onConfirm) => {
+                if (confirmed) {
+                    onConfirm();
+                }
+            },
+            alert: () => {}
+        }
     };
 
     vm.runInNewContext(source, {
@@ -295,16 +306,16 @@ console.log('=== Power Management UI State Matrix ===');
 
 const matrix = [
     ['enabled', 'present', 'ENABLED', false, true, true],
-    ['enabled', 'absent', 'INCONSISTENT', true, true, false],
-    ['enabled', 'invalid', 'INVALID RUNTIME MARKER', true, true, false],
+    ['enabled', 'absent', 'OUT OF SYNC', true, true, false],
+    ['enabled', 'invalid', 'INVALID RUNTIME STATE', true, true, false],
 
-    ['disabled', 'present', 'INCONSISTENT', true, true, false],
+    ['disabled', 'present', 'OUT OF SYNC', true, true, false],
     ['disabled', 'absent', 'DISABLED', true, false, false],
-    ['disabled', 'invalid', 'INVALID RUNTIME MARKER', true, true, false],
+    ['disabled', 'invalid', 'INVALID RUNTIME STATE', true, true, false],
 
-    ['missing', 'present', 'INCONSISTENT', true, true, false],
+    ['missing', 'present', 'OUT OF SYNC', true, true, false],
     ['missing', 'absent', 'NOT CONFIGURED', true, true, false],
-    ['missing', 'invalid', 'INVALID RUNTIME MARKER', true, true, false],
+    ['missing', 'invalid', 'INVALID RUNTIME STATE', true, true, false],
 
     ['invalid', 'present', 'INVALID SETTINGS', true, true, false],
     ['invalid', 'absent', 'INVALID SETTINGS', true, true, false],
@@ -332,12 +343,22 @@ for (const row of matrix) {
 
     assert.equal(
         env.element('#rsm-power-persistent').textValue,
-        persistent.toUpperCase()
+        {
+            enabled: 'Enabled',
+            disabled: 'Disabled',
+            missing: 'Not configured',
+            invalid: 'Invalid settings file',
+            unavailable: 'Flash drive unavailable'
+        }[persistent]
     );
 
     assert.equal(
         env.element('#rsm-power-runtime').textValue,
-        runtime.toUpperCase()
+        {
+            present: 'Yes',
+            absent: 'No',
+            invalid: 'Invalid state, disable and enable again'
+        }[runtime]
     );
 
     assertButtons(env, enable, disable, start, true);

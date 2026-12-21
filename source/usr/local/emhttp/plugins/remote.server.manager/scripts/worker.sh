@@ -37,12 +37,8 @@ jq -e \
 
 STARTED=$(jq -er '.started' "$STATE")
 
-SERVER_ID=""
-
-if [[ "$ACTION" == "server_start" ]]; then
-    SERVER_ID=$(jq -er ".server_id" "$STATE")
-    [[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 65
-fi
+SERVER_ID=$(jq -er ".server_id" "$STATE")
+[[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 65
 
 write_state() {
     local STATUS="$1"
@@ -65,13 +61,9 @@ write_state() {
             pid: $pid,
             started: $started,
             finished: $finished,
-            exit_code: $exit_code
-        } + (
-            if $action == "server_start"
-            then {server_id: $server_id}
-            else {}
-            end
-        )' > "$STATE.tmp"
+            exit_code: $exit_code,
+            server_id: $server_id
+        }' > "$STATE.tmp"
 
     mv -f "$STATE.tmp" "$STATE"
 }
@@ -88,11 +80,9 @@ finish() {
 
     write_state "$RESULT" "$RC" "$(date +%s)"
 
-    if [[ "$ACTION" != "status" ]]; then
-        if ! archive_power_operation "$RUNTIME"; then
-            printf "[%s] WARNING - Power history archival failed\n" \
-                "$(date "+%Y-%m-%d %H:%M:%S")" >> "$LOG"
-        fi
+    if ! archive_power_operation "$RUNTIME"; then
+        printf "[%s] WARNING - Power history archival failed\n" \
+            "$(date "+%Y-%m-%d %H:%M:%S")" >> "$LOG"
     fi
 
     exit "$RC"

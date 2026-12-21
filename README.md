@@ -1,9 +1,8 @@
 # Remote Server Manager for Unraid
 
-![Version](https://img.shields.io/badge/version-0.7.2--dev-blue)
 ![Status](https://img.shields.io/badge/status-development-orange)
 ![Platform](https://img.shields.io/badge/platform-Unraid-orange)
-![Tests](https://img.shields.io/badge/regression%20suites-21%20passed-brightgreen)
+[![Tests](https://github.com/krasty633/unraid-remote-server-manager-plg/actions/workflows/tests.yml/badge.svg)](https://github.com/krasty633/unraid-remote-server-manager-plg/actions/workflows/tests.yml)
 
 A native Unraid plugin for centralized physical server
 management, KVM switching and secure remote power control.
@@ -95,7 +94,8 @@ replace appropriate physical and network access controls.
     config/       Configuration examples and related files
     packaging/    Native plugin build and lifecycle files
     source/       Plugin implementation
-    tests/        Automated regression tests
+    tests/        Automated regression tests (run by GitHub
+                  Actions on every push and pull request)
 
 ## Requirements
 
@@ -118,7 +118,8 @@ Community Applications distribution is not yet available.
 
 This creates `dist/remote.server.manager.plg` and the
 matching `.txz` package. Attach both files to a GitHub
-release tagged `v<version>` (for example `v0.7.2-dev`).
+release tagged `v<version>`, where `<version>` is the
+content of the `VERSION` file.
 
 ### Installing on Unraid
 
@@ -175,24 +176,20 @@ marker is kept as `state/server-start.resolved.json`.
 
 ## Validation
 
-The v0.6.1-dev release has been validated through:
+Every push and pull request runs the regression suites,
+syntax checks for PHP, Bash and JavaScript, and the UI
+tests in GitHub Actions (see the badge above).
 
-- 21 automated regression test suites
-- PHP, Bash and JavaScript syntax validation
-- Native plugin installation
-- Physical server power-on testing
-- KVM switching testing
-- Reboot persistence testing
-- Package integrity verification
-- Git repository integrity verification
-- Gitleaks source and history scanning
+Releases are additionally tested by hand on Unraid:
+plugin installation and update, physical power-on, KVM
+switching and reboot persistence.
 
 ## Roadmap
 
 - Further stability and security improvements
 - Extended provider abstraction
 - Improved operation auditing
-- Automated build and release workflows
+- Automated release workflow
 - Public plugin distribution
 - Unraid Community Applications integration
 
@@ -207,13 +204,15 @@ The v0.6.1-dev release has been validated through:
 
 ## Project Status
 
-Current development release: **v0.7.2-dev**
+The current version is in [VERSION](VERSION). Change it
+only there; the build writes it into the package, the
+WebGUI page and the plugin descriptor.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## License
 
-A project license has not yet been selected.
+[MIT](LICENSE)
 
 ## Disclaimer
 
