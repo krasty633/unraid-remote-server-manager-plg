@@ -339,28 +339,62 @@ kvm_wait_for_atx() {
     return 1
 }
 
+# Exit code of kvm_power_on when no power command was sent.
+KVM_NOT_SENT=2
+
+# Before the click, the ATX state must read "off" several times in a
+# row. Reads are 0.4 s apart, so a blinking power LED (standby,
+# around 1 Hz) shows up as "on" in between and the click is not sent.
+# At most KVM_STABLE_MAX_READS reads (about 5 s) are made.
+KVM_STABLE_READS="${KVM_STABLE_READS:-5}"
+KVM_STABLE_MAX_READS="${KVM_STABLE_MAX_READS:-12}"
+KVM_STABLE_INTERVAL="${KVM_STABLE_INTERVAL:-0.4}"
+
 # Send one short power-button press to an offline server.
 # The caller must hold the shared KVM management lock.
 # External KVM port changes must not occur during this operation.
+#
+# Returns 0 when the command was accepted, KVM_NOT_SENT (2) when no
+# command was sent, and 1 when a command was sent but its outcome is
+# uncertain.
 kvm_power_on() {
     local PORT="${1:?Port index required}"
     local ID="${2:?Port ID required}"
-    local STATE
+    local STATE=""
     local RESPONSE
+    local STABLE=0
+    local ATTEMPT=0
 
-    STATE=$(kvm_get_atx_state "$PORT" "$ID") ||
-        return 1
+    while (( STABLE < KVM_STABLE_READS )); do
+        if (( ATTEMPT >= KVM_STABLE_MAX_READS )); then
+            kvm_error "Power-on preconditions not satisfied - no power command sent"
+            kvm_error "Last ATX state: $(jq -c '{enabled, busy, power}' <<< "${STATE:-null}" 2>/dev/null || echo unavailable)"
+            return "$KVM_NOT_SENT"
+        fi
 
-    jq -e '
-        .enabled == true and
-        .busy == false and
-        .power == "off"
-    ' <<< "$STATE" >/dev/null || {
-        kvm_error "Power-on preconditions not satisfied"
-        return 1
+        (( ATTEMPT == 0 )) || sleep "$KVM_STABLE_INTERVAL"
+        ATTEMPT=$((ATTEMPT + 1))
+
+        STATE=$(kvm_get_atx_state "$PORT" "$ID") || {
+            kvm_error "ATX state unavailable - no power command sent"
+            return "$KVM_NOT_SENT"
+        }
+
+        if jq -e '
+            .enabled == true and
+            .busy == false and
+            .power == "off"
+        ' <<< "$STATE" >/dev/null; then
+            STABLE=$((STABLE + 1))
+        else
+            STABLE=0
+        fi
+    done
+
+    kvm_verify_port "$PORT" "$ID" || {
+        kvm_error "KVM port changed - no power command sent"
+        return "$KVM_NOT_SENT"
     }
-
-    kvm_verify_port "$PORT" "$ID" || return 1
 
     # Never retry this request automatically.
     if ! RESPONSE=$(kvm_api -X POST \

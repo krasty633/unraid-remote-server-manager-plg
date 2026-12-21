@@ -84,6 +84,22 @@ cleanup() {
     kvm_logout >&2 || true
 }
 
+# No power command was sent: release the pending reservation so the
+# failed attempt does not block further operations. The marker is
+# only kept if it cannot be removed safely.
+release_pending() {
+    local REASON="$1"
+
+    if rsm_check_storage &&
+       [[ -f "$PENDING" && ! -L "$PENDING" ]] &&
+       rm -- "$PENDING" &&
+       sync -f "$STATE_DIR"; then
+        die "$REASON - no power command sent, pending operation released"
+    fi
+
+    die "$REASON - no power command sent, pending marker retained"
+}
+
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -165,18 +181,24 @@ jq -e \
     die "Pending marker invalid before power command"
 
 [[ "$(network_status)" == "UNREACHABLE" ]] ||
-    die "Network precondition changed before power command"
+    release_pending "Network precondition changed before power command"
 
 kvm_verify_port "$PORT" "$PORT_ID" ||
-    die "KVM port changed before power command"
+    release_pending "KVM port changed before power command"
 
 rsm_check_power ||
-    die "$RSM_REASON before power command"
+    release_pending "$RSM_REASON before power command"
 
 log "Sending single ATX power command"
 
-kvm_power_on "$PORT" "$PORT_ID" ||
+POWER_RC=0
+kvm_power_on "$PORT" "$PORT_ID" || POWER_RC=$?
+
+if (( POWER_RC == 2 )); then
+    release_pending "Server not ready for power-on"
+elif (( POWER_RC != 0 )); then
     die "Power command failed or uncertain - pending marker retained"
+fi
 
 log "Waiting for server boot"
 

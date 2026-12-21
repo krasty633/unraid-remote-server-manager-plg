@@ -5,7 +5,24 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [Unreleased]
+## [0.8.1-dev] - 2026-12-21
+
+### Fixed
+
+- A start that stops before the power command no longer
+  blocks further starts: the pending reservation is released
+  when no ATX click was sent (server not ready, power
+  management disabled, KVM port or network changed). The
+  marker is still kept when the click was sent or its outcome
+  is unknown, and when the state cannot be cleared safely.
+- Before the click the ATX power state must read "off" five
+  times in a row (about 2 s); a blinking power LED therefore
+  never triggers a click. The click itself is never retried.
+- The last ATX state (enabled, busy, power) is logged when
+  the power command is not sent.
+- Browsers load the current scripts and styles after an
+  update (version suffix on asset URLs), so new buttons such
+  as "Mark as resolved" appear without a hard reload.
 
 ### Added
 

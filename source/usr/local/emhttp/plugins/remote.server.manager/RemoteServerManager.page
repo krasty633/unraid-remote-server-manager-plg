@@ -3,8 +3,8 @@ Icon="server"
 Title="Remote Server Manager"
 ---
 
-<link rel="stylesheet" href="/plugins/remote.server.manager/assets/server-overview.css">
-<link rel="stylesheet" href="/plugins/remote.server.manager/assets/server-config.css">
+<link rel="stylesheet" href="/plugins/remote.server.manager/assets/server-overview.css?v=@VERSION@">
+<link rel="stylesheet" href="/plugins/remote.server.manager/assets/server-config.css?v=@VERSION@">
 
 <div id="rsm-server-overview">
     <div class="rsm-overview-toolbar">
@@ -162,8 +162,8 @@ Title="Remote Server Manager"
     <div class="rsm-operation-log" id="rsm-power-log">No power operation recorded.</div>
 </div>
 
-<script src="/plugins/remote.server.manager/assets/dialogs.js"></script>
-<script src="/plugins/remote.server.manager/assets/kvm-switch.js"></script>
-<script src="/plugins/remote.server.manager/assets/server-overview.js"></script>
-<script src="/plugins/remote.server.manager/assets/server-operations.js"></script>
-<script src="/plugins/remote.server.manager/assets/server-config.js"></script>
+<script src="/plugins/remote.server.manager/assets/dialogs.js?v=@VERSION@"></script>
+<script src="/plugins/remote.server.manager/assets/kvm-switch.js?v=@VERSION@"></script>
+<script src="/plugins/remote.server.manager/assets/server-overview.js?v=@VERSION@"></script>
+<script src="/plugins/remote.server.manager/assets/server-operations.js?v=@VERSION@"></script>
+<script src="/plugins/remote.server.manager/assets/server-config.js?v=@VERSION@"></script>

@@ -122,6 +122,9 @@ kvm_get_atx_state() {
 kvm_power_on() {
     [[ -s "$TEST/persistent/state/server-start.pending" ]] || return 1
 
+    # The provider found the server not ready and sent nothing.
+    [[ "${MOCK_NOT_READY:-0}" == 0 ]] || return 2
+
     echo "click" >> "$TEST/events"
 
 if [[ "${MOCK_BOOT_LOSS_AFTER_CLICK:-0}" == 1 ]]; then
@@ -487,36 +490,36 @@ export MOCK_SYNC_CHANGE=safety
 
 expect_failure
 assert_clicks 0
-[[ -s "$PENDING" ]]
+[[ ! -e "$PENDING" ]]
 
-grep -Fq "Power management disabled before power command" \
+grep -Fq "Power management disabled before power command - no power command sent, pending operation released" \
     "$TEST/output"
 
-echo "PASS 24 - Safety change during sync prevents power command"
+echo "PASS 24 - Safety change during sync prevents power command, reservation released"
 
 reset_mock
 export MOCK_SYNC_CHANGE=port
 
 expect_failure
 assert_clicks 0
-[[ -s "$PENDING" ]]
+[[ ! -e "$PENDING" ]]
 
-grep -Fq "KVM port changed before power command" \
+grep -Fq "KVM port changed before power command - no power command sent, pending operation released" \
     "$TEST/output"
 
-echo "PASS 25 - Port change during sync prevents power command"
+echo "PASS 25 - Port change during sync prevents power command, reservation released"
 
 reset_mock
 export MOCK_SYNC_CHANGE=network
 
 expect_failure
 assert_clicks 0
-[[ -s "$PENDING" ]]
+[[ ! -e "$PENDING" ]]
 
-grep -Fq "Network precondition changed before power command" \
+grep -Fq "Network precondition changed before power command - no power command sent, pending operation released" \
     "$TEST/output"
 
-echo "PASS 26 - Network change during sync prevents power command"
+echo "PASS 26 - Network change during sync prevents power command, reservation released"
 
 reset_mock
 export MOCK_SYNC_CHANGE=marker
@@ -708,12 +711,14 @@ export MOCK_SYNC_CHANGE=settings
 assert_settings_failure
 assert_validations 3
 
-[[ -s "$PENDING" ]]
+[[ ! -e "$PENDING" ]]
 
 grep -Fxq 'sync' "$TEST/events"
 grep -Fxq 'logout' "$TEST/events"
+grep -Fq 'no power command sent, pending operation released' \
+    "$TEST/output"
 
-echo "PASS 38 - Settings change during sync prevents power command"
+echo "PASS 38 - Settings change during sync prevents power command, reservation released"
 
 unset MOCK_SYNC_CHANGE
 
@@ -721,15 +726,11 @@ printf '%s\n' \
     '{"schema_version":1,"power_enabled":true}' \
     > "$TEST/persistent/settings.json"
 
-expect_failure
-assert_clicks 0
+run_worker
+assert_clicks 1
+[[ ! -e "$PENDING" ]]
 
-[[ -s "$PENDING" ]]
-
-grep -Fq 'Unresolved power operation exists' \
-    "$TEST/output"
-
-echo "PASS 39 - Re-enabling settings cannot bypass pending protection"
+echo "PASS 39 - Re-enabled settings allow a new start after a released reservation"
 
 reset_mock
 
@@ -744,4 +745,21 @@ grep -Fxq 'logout' "$TEST/events"
 echo "PASS 40 - Valid settings pass all three checkpoints"
 
 echo
-echo "SUCCESS - All 40 server start worker tests passed"
+reset_mock
+export MOCK_NOT_READY=1
+
+expect_failure
+assert_clicks 0
+[[ ! -e "$PENDING" ]]
+grep -Fq "Server not ready for power-on - no power command sent, pending operation released" \
+    "$TEST/output"
+
+unset MOCK_NOT_READY
+
+run_worker
+assert_clicks 1
+[[ ! -e "$PENDING" ]]
+
+echo "PASS 41 - Server not ready: reservation released, next start works"
+
+echo "SUCCESS - All 41 server start worker tests passed"
