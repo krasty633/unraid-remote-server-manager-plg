@@ -234,24 +234,23 @@
                     return;
                 }
 
-                if (!window.confirm(
+                window.rsmDialog.confirm(
                     'Remove ' + (server.name || 'new server') +
-                    ' from configuration?'
-                )) {
-                    return;
-                }
+                    ' from configuration?',
+                    function () {
+                        config.servers = config.servers.filter(
+                            function (item) {
+                                return item !== server;
+                            }
+                        );
 
-                config.servers = config.servers.filter(
-                    function (item) {
-                        return item !== server;
+                        expanded.delete(server);
+                        newProfiles.delete(server);
+
+                        renderProfiles();
+                        changed();
                     }
                 );
-
-                expanded.delete(server);
-                newProfiles.delete(server);
-
-                renderProfiles();
-                changed();
             })
             .appendTo(actions);
 
@@ -543,6 +542,7 @@
         }
 
         const targets = changedPowerTargets();
+        let message = 'Save server configuration?';
 
         if (targets.length > 0) {
             const details = targets.map(function (server) {
@@ -552,57 +552,56 @@
                     ' (Index ' + server.kvm.port + ')';
             }).join('\n');
 
-            if (!window.confirm(
+            message =
                 'Power management configuration changed:\n\n' +
                 details +
                 '\n\nVerify the physical KVM and ATX connections ' +
                 'before saving.\n\n' +
-                'Confirm that these assignments are correct.'
-            )) {
+                'Save these assignments?';
+        }
+
+        window.rsmDialog.confirm(message, function () {
+            if (!config || requesting || !isDirty()) {
                 return;
             }
-        }
 
-        if (!window.confirm('Save server configuration?')) {
-            return;
-        }
+            setRequesting(true);
+            setStatus('Saving configuration...');
 
-        setRequesting(true);
-        setStatus('Saving configuration...');
+            let saved = false;
 
-        let saved = false;
+            request({
+                action: 'server_config_save',
+                revision: revision,
+                config: JSON.stringify(config)
+            }).done(function (data) {
+                if (!validResponse(data)) {
+                    setStatus(
+                        'Invalid save response. Reload before retrying.',
+                        'error'
+                    );
 
-        request({
-            action: 'server_config_save',
-            revision: revision,
-            config: JSON.stringify(config)
-        }).done(function (data) {
-            if (!validResponse(data)) {
+                    return;
+                }
+
+                saved = true;
+
+            }).fail(function (xhr) {
                 setStatus(
-                    'Invalid save response. Reload before retrying.',
+                    errorMessage(
+                        xhr,
+                        'Save result uncertain. Reload before retrying.'
+                    ),
                     'error'
                 );
 
-                return;
-            }
+            }).always(function () {
+                setRequesting(false);
 
-            saved = true;
-
-        }).fail(function (xhr) {
-            setStatus(
-                errorMessage(
-                    xhr,
-                    'Save result uncertain. Reload before retrying.'
-                ),
-                'error'
-            );
-
-        }).always(function () {
-            setRequesting(false);
-
-            if (saved) {
-                closeEditor(true);
-            }
+                if (saved) {
+                    closeEditor(true);
+                }
+            });
         });
     }
 
@@ -623,12 +622,17 @@
                 return;
             }
 
-            if (isDirty() &&
-                !window.confirm('Discard unsaved changes?')) {
+            if (!isDirty()) {
+                closeEditor(true);
                 return;
             }
 
-            closeEditor(true);
+            window.rsmDialog.confirm(
+                'Discard unsaved changes?',
+                function () {
+                    closeEditor(true);
+                }
+            );
         });
 
         updateButtons();

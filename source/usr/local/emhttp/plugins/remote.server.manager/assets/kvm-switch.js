@@ -43,7 +43,7 @@
         const tab = window.open('about:blank', '_blank');
 
         if (!tab) {
-            window.alert('Please allow pop-ups for this page.');
+            window.rsmDialog.alert('Please allow pop-ups for this page.');
             return;
         }
 
@@ -88,7 +88,7 @@
 
             } catch (error) {
                 tab.close();
-                window.alert(error.message);
+                window.rsmDialog.alert(error.message);
             }
 
         }).fail(function (xhr) {
@@ -103,7 +103,7 @@
                 xhr.responseJSON?.error ||
                 'KVM switching failed - verify active port';
 
-            window.alert(message);
+            window.rsmDialog.alert(message);
 
         }).always(function () {
             window.rsmOperations.refreshStatus();

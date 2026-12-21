@@ -1,0 +1,57 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check tools
+        run: |
+          /usr/bin/php --version
+          jq --version
+          flock --version
+          ip -V
+
+      - name: Syntax checks
+        run: |
+          git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+          git ls-files -z '*.php' | xargs -0 -n1 /usr/bin/php -d auto_prepend_file= -l
+          git ls-files -z '*.js' | xargs -0 -n1 node --check
+
+      # The plugin runs as root on Unraid; the suites expect that too.
+      - name: Shell test suites
+        run: |
+          for TEST in tests/*.sh; do
+            echo "::group::$TEST"
+            sudo -E env "PATH=$PATH" bash "$TEST"
+            echo "::endgroup::"
+          done
+
+      # tests/server-network.php is a manual diagnostic that pings the
+      # configured servers, so it is not run here.
+      - name: PHP tests
+        run: |
+          for TEST in power-pending server-api server-config server-kvm server-registry; do
+            echo "::group::$TEST"
+            /usr/bin/php -d auto_prepend_file= "tests/$TEST.php"
+            echo "::endgroup::"
+          done
+
+      - name: JavaScript tests
+        run: |
+          node tests/power-state-ui.js
+          node tests/dialogs.js

@@ -85,7 +85,7 @@
         }
 
         if (pendingOperation.resolvable !== true) {
-            return 'BLOCKED - invalid marker, remove it manually';
+            return 'BLOCKED - invalid state file, remove it over SSH';
         }
 
         const server = pendingOperation.server_id || 'unknown server';
@@ -117,8 +117,24 @@
             runtimeState !== 'absent';
     }
 
+    const PERSISTENT_LABELS = {
+        enabled: 'Enabled',
+        disabled: 'Disabled',
+        missing: 'Not configured',
+        invalid: 'Invalid settings file',
+        unavailable: 'Flash drive unavailable',
+        unknown: 'Unknown'
+    };
+
+    const RUNTIME_LABELS = {
+        present: 'Yes',
+        absent: 'No',
+        invalid: 'Invalid state, disable and enable again',
+        unknown: 'Unknown'
+    };
+
     function renderPowerState() {
-        let status = 'INCONSISTENT';
+        let status = 'OUT OF SYNC';
 
         if (persistentState === 'unknown' ||
             runtimeState === 'unknown') {
@@ -128,7 +144,7 @@
         } else if (persistentState === 'invalid') {
             status = 'INVALID SETTINGS';
         } else if (runtimeState === 'invalid') {
-            status = 'INVALID RUNTIME MARKER';
+            status = 'INVALID RUNTIME STATE';
         } else if (powerEnabled) {
             status = 'ENABLED';
         } else if (persistentState === 'disabled' &&
@@ -141,10 +157,10 @@
 
         $('#rsm-power-enabled').text(status);
         $('#rsm-power-persistent').text(
-            persistentState.toUpperCase()
+            PERSISTENT_LABELS[persistentState] || 'Unknown'
         );
         $('#rsm-power-runtime').text(
-            runtimeState.toUpperCase()
+            RUNTIME_LABELS[runtimeState] || 'Unknown'
         );
     }
 
@@ -362,7 +378,7 @@
         }
 
         if (requesting) {
-            window.alert('Status refresh in progress. Please retry.');
+            window.rsmDialog.alert('Status refresh in progress. Please retry.');
             return;
         }
 
@@ -381,52 +397,52 @@
             return;
         }
 
-        if (!window.confirm('Start ' + serverName + '?')) {
-            return;
-        }
+        const button = this;
 
-        updateButtons();
+        window.rsmDialog.confirm('Start ' + serverName + '?', function () {
+            updateButtons();
 
-        if (this.disabled || requesting) {
-            return;
-        }
-
-        submitting = true;
-        updateButtons();
-
-        $('#rsm-operation').text('REQUESTING ' + serverName);
-
-        request({
-            action: 'job_start',
-            operation: 'server_start',
-            server_id: serverId,
-            revision: revision
-        }).done(function (data) {
-            invalidateStatus();
-
-            if (data.ok === true && data.job_id) {
-                $('#rsm-operation').text('START REQUESTED');
-            } else {
-                window.alert('Job reservation not confirmed');
-            }
-        }).fail(function (xhr) {
-            invalidateStatus();
-
-            if (xhr.status === 409) {
-                $('.rsm-overview-card')
-                    .removeAttr('data-revision');
-
-                updateButtons();
-                $('#rsm-overview-refresh').trigger('click');
+            if (button.disabled || requesting) {
+                return;
             }
 
-            window.alert(
-                xhr.responseJSON?.error ||
-                'Start request uncertain. Check operation status.'
-            );
-        }).always(function () {
-            submitting = false;
-            pollJob();
+            submitting = true;
+            updateButtons();
+
+            $('#rsm-operation').text('REQUESTING ' + serverName);
+
+            request({
+                action: 'job_start',
+                operation: 'server_start',
+                server_id: serverId,
+                revision: revision
+            }).done(function (data) {
+                invalidateStatus();
+
+                if (data.ok === true && data.job_id) {
+                    $('#rsm-operation').text('START REQUESTED');
+                } else {
+                    window.rsmDialog.alert('Job reservation not confirmed');
+                }
+            }).fail(function (xhr) {
+                invalidateStatus();
+
+                if (xhr.status === 409) {
+                    $('.rsm-overview-card')
+                        .removeAttr('data-revision');
+
+                    updateButtons();
+                    $('#rsm-overview-refresh').trigger('click');
+                }
+
+                window.rsmDialog.alert(
+                    xhr.responseJSON?.error ||
+                    'Start request uncertain. Check operation status.'
+                );
+            }).always(function () {
+                submitting = false;
+                pollJob();
+            });
         });
     });
 
@@ -446,38 +462,36 @@
             ? 'Enable persistent power management? This setting survives reboots.'
             : 'Disable persistent power management?';
 
-        if (!window.confirm(message)) {
-            return;
-        }
-
-        if (!canChangePowerSetting(enabled)) {
-            return;
-        }
-
-        submitting = true;
-        updateButtons();
-
-        request({
-            action: 'power_settings_save',
-            power_enabled: enabled ? '1' : '0'
-        }).done(function (data) {
-            invalidateStatus();
-
-            if (data.ok !== true ||
-                data.persistent !== true ||
-                data.power_enabled !== enabled) {
-                window.alert('Power settings update not confirmed.');
+        window.rsmDialog.confirm(message, function () {
+            if (!canChangePowerSetting(enabled)) {
+                return;
             }
-        }).fail(function (xhr) {
-            invalidateStatus();
 
-            window.alert(
-                xhr.responseJSON?.error ||
-                'Power settings update uncertain. Check status before rebooting.'
-            );
-        }).always(function () {
-            submitting = false;
-            pollJob();
+            submitting = true;
+            updateButtons();
+
+            request({
+                action: 'power_settings_save',
+                power_enabled: enabled ? '1' : '0'
+            }).done(function (data) {
+                invalidateStatus();
+
+                if (data.ok !== true ||
+                    data.persistent !== true ||
+                    data.power_enabled !== enabled) {
+                    window.rsmDialog.alert('Power settings update not confirmed.');
+                }
+            }).fail(function (xhr) {
+                invalidateStatus();
+
+                window.rsmDialog.alert(
+                    xhr.responseJSON?.error ||
+                    'Power settings update uncertain. Check status before rebooting.'
+                );
+            }).always(function () {
+                submitting = false;
+                pollJob();
+            });
         });
     });
 
@@ -490,42 +504,41 @@
 
         const expected = pendingOperation.started_at;
 
-        if (!window.confirm(
+        const message =
             describePending().replace(/^BLOCKED - /, '') + '.\n\n' +
             'Check the server first: is it running, or is it still off?\n' +
             'Marking the operation as resolved sends no power command. ' +
             'It only unblocks starting, KVM switching and configuration changes.\n\n' +
-            'Mark as resolved?'
-        )) {
-            return;
-        }
+            'Mark as resolved?';
 
-        if (!canResolvePending()) {
-            return;
-        }
-
-        submitting = true;
-        updateButtons();
-
-        request({
-            action: 'pending_resolve',
-            started_at: Number.isFinite(expected) ? String(expected) : ''
-        }).done(function (data) {
-            invalidateStatus();
-
-            if (data.ok !== true || data.resolved !== true) {
-                window.alert('Resolution not confirmed. Check status.');
+        window.rsmDialog.confirm(message, function () {
+            if (!canResolvePending()) {
+                return;
             }
-        }).fail(function (xhr) {
-            invalidateStatus();
 
-            window.alert(
-                xhr.responseJSON?.error ||
-                'Resolution uncertain. Check status.'
-            );
-        }).always(function () {
-            submitting = false;
-            pollJob();
+            submitting = true;
+            updateButtons();
+
+            request({
+                action: 'pending_resolve',
+                started_at: Number.isFinite(expected) ? String(expected) : ''
+            }).done(function (data) {
+                invalidateStatus();
+
+                if (data.ok !== true || data.resolved !== true) {
+                    window.rsmDialog.alert('Resolution not confirmed. Check status.');
+                }
+            }).fail(function (xhr) {
+                invalidateStatus();
+
+                window.rsmDialog.alert(
+                    xhr.responseJSON?.error ||
+                    'Resolution uncertain. Check status.'
+                );
+            }).always(function () {
+                submitting = false;
+                pollJob();
+            });
         });
     });
 

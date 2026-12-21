@@ -95,22 +95,22 @@ Title="Remote Server Manager"
             </td>
         </tr>
         <tr>
-            <td>Persistent Setting</td>
+            <td>Saved Setting (survives reboot)</td>
             <td id="rsm-power-persistent">Unknown</td>
         </tr>
         <tr>
-            <td>Runtime Marker</td>
+            <td>Active Since Boot</td>
             <td id="rsm-power-runtime">Unknown</td>
         </tr>
         <tr>
-            <td>Power Management Control</td>
+            <td>Change Power Management</td>
             <td>
                 <button type="button" id="rsm-power-enable" disabled>Enable</button>
                 <button type="button" id="rsm-power-disable" disabled>Disable</button>
             </td>
         </tr>
         <tr>
-            <td>Pending Operation</td>
+            <td>Unconfirmed Start</td>
             <td>
                 <span id="rsm-pending">Unknown</span>
                 <button type="button" id="rsm-pending-resolve" hidden disabled>
@@ -123,7 +123,7 @@ Title="Remote Server Manager"
             <td id="rsm-operation">Checking</td>
         </tr>
         <tr>
-            <td>Job Result</td>
+            <td>Result</td>
             <td id="rsm-result">--</td>
         </tr>
         <tr>
@@ -162,6 +162,7 @@ Title="Remote Server Manager"
     <div class="rsm-operation-log" id="rsm-power-log">No power operation recorded.</div>
 </div>
 
+<script src="/plugins/remote.server.manager/assets/dialogs.js"></script>
 <script src="/plugins/remote.server.manager/assets/kvm-switch.js"></script>
 <script src="/plugins/remote.server.manager/assets/server-overview.js"></script>
 <script src="/plugins/remote.server.manager/assets/server-operations.js"></script>

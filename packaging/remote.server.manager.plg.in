@@ -22,14 +22,16 @@
 
 <CHANGES>
 ### &version;
+- Unraid dialogs instead of browser pop-ups.
+- Clearer status labels.
+- MIT license.
+
+### 0.7.2-dev
 - Parse KVM credentials as data instead of executing them.
-- Allow resolving an unconfirmed power operation in the WebGUI.
-- Support updates through the Unraid plugin manager.
-- Download the package from GitHub releases when it is not cached.
-- Updates and removal suspend power management instead of failing.
-- Reuse KVM sessions for up to one hour instead of logging in on every status refresh.
-- Fix "Another operation is running" when a start coincides with a status refresh.
-- Consolidate power operation preconditions.
+- Resolve an unconfirmed power operation in the WebGUI.
+- Updates through the Unraid plugin manager.
+- Reuse KVM sessions for up to one hour.
+- Fix "Another operation is running" during status refreshes.
 </CHANGES>
 
 <!-- Package: downloaded only when it is not cached on the flash drive. -->
