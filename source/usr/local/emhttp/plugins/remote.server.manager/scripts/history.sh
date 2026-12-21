@@ -16,7 +16,9 @@ archive_power_operation() (
 
     [[ -f "$STATE" ]] || return 0
 
-    # Reject invalid or incomplete job state.
+    # Reject invalid or incomplete job state. "status", "start" and
+    # "stop" are actions of versions before 0.6 that may still be
+    # archived after a live update.
     if ! jq -e '
         type == "object" and
         (.action | IN("status", "start", "stop", "server_start")) and

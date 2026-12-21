@@ -184,33 +184,24 @@ function startJob(): never
         ], 400);
     }
 
-    $serverId = null;
-    $revision = null;
+    $serverId = $_POST['server_id'] ?? null;
+    $revision = $_POST['revision'] ?? null;
 
-    if ($action === "server_start") {
-        $serverId = $_POST["server_id"] ?? null;
-        $revision = $_POST["revision"] ?? null;
-
-        if (!is_string($revision) ||
-            !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
-            respond([
-                'ok' => false,
-                'error' => 'Invalid configuration revision'
-            ], 400);
-        }
-
-        if (!is_string($serverId) ||
-            !preg_match(
-                "/^[a-z0-9][a-z0-9_-]{0,63}$/D",
-                $serverId
-            )) {
-            respond([
-                "ok" => false,
-                "error" => "Invalid server ID"
-            ], 400);
-        }
+    if (!is_string($revision) ||
+        !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
+        respond([
+            'ok' => false,
+            'error' => 'Invalid configuration revision'
+        ], 400);
     }
 
+    if (!is_string($serverId) ||
+        !preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/D', $serverId)) {
+        respond([
+            'ok' => false,
+            'error' => 'Invalid server ID'
+        ], 400);
+    }
 
     if (!is_readable(RSM_LAUNCHER)) {
         respond([
@@ -226,10 +217,8 @@ function startJob(): never
     exec(
         '/bin/bash ' . escapeshellarg(RSM_LAUNCHER) .
         ' ' . escapeshellarg($action) .
-        ($serverId !== null
-            ? ' ' . escapeshellarg($serverId) .
-              ' ' . escapeshellarg($revision)
-            : '') .
+        ' ' . escapeshellarg($serverId) .
+        ' ' . escapeshellarg($revision) .
         ' 2>&1',
         $output,
         $exitCode

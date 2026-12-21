@@ -281,14 +281,11 @@
 
         $('#rsm-last-server').text(
             previous?.server_id ||
-            (previous ? 'Unraid2 (Legacy)' : '--')
+            (previous ? 'Unknown' : '--')
         );
 
         $('#rsm-last-action').text(
-            previous
-                ? (previous.action === 'stop'
-                    ? 'SHUTDOWN' : 'START')
-                : '--'
+            previous ? 'START' : '--'
         );
 
         $('#rsm-last-result').text(

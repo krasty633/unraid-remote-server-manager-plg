@@ -62,13 +62,9 @@ jq -n \
         pid: null,
         started: $started,
         finished: null,
-        exit_code: null
-    } + (
-        if $action == "server_start"
-        then {server_id: $server_id}
-        else {}
-        end
-    )' > "$RUNTIME/operation.json.tmp"
+        exit_code: null,
+        server_id: $server_id
+    }' > "$RUNTIME/operation.json.tmp"
 
 mv -f "$RUNTIME/operation.json.tmp" \
       "$RUNTIME/operation.json"

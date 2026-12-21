@@ -6,7 +6,17 @@ umask 022
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 NAME="remote.server.manager"
-VERSION="0.7.2_dev"
+
+# The VERSION file is the only place the version is maintained.
+PLUGIN_VERSION="$(tr -d '[:space:]' < "$REPO/VERSION")"
+
+[[ "$PLUGIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]] || {
+    echo "ERROR - Invalid version in VERSION: $PLUGIN_VERSION"
+    exit 1
+}
+
+# Slackware package versions cannot contain dashes.
+VERSION="${PLUGIN_VERSION//-/_}"
 ARCH="noarch"
 BUILD="1"
 
@@ -37,8 +47,16 @@ git -C "$REPO/source" ls-files -z -- "$PLUGIN_PATH" |
     rsync -a --from0 --files-from=- \
         "$REPO/source/" "$STAGE/"
 
-grep -Fq "Version ${VERSION//_/-}" \
+sed -i "s/@VERSION@/$PLUGIN_VERSION/g" \
     "$STAGE/$PLUGIN_PATH/RemoteServerManager.page"
+
+grep -Fq "Version $PLUGIN_VERSION" \
+    "$STAGE/$PLUGIN_PATH/RemoteServerManager.page"
+
+if grep -rFq "@VERSION@" "$STAGE"; then
+    echo "ERROR - Unreplaced version placeholder"
+    exit 1
+fi
 
 echo
 echo "=== Package Safety Validation ==="
@@ -133,7 +151,6 @@ echo "SUCCESS - Package build completed"
 echo
 echo "=== Generate Plugin Descriptor ==="
 
-PLUGIN_VERSION="${VERSION//_/-}"
 PACKAGE_ID="${PACKAGE%.txz}"
 CHECKSUM="$(sha256sum "$DIST/$PACKAGE" | awk '{print $1}')"
 
