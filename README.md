@@ -114,12 +114,21 @@ Community Applications distribution is not yet available.
 
 ### Building a release
 
+Releases are automatic: when `VERSION` changes on `main`,
+the *Release* workflow runs the tests, builds the package,
+creates the tag `v<version>` and publishes a GitHub release
+with the `.txz` and the `.plg`. Add a section for the new
+version to `CHANGELOG.md` first; it becomes the release
+notes. The workflow can also be started by hand under
+*Actions > Release*; it does nothing if the tag exists.
+
+To build locally:
+
     packaging/build.sh
 
 This creates `dist/remote.server.manager.plg` and the
-matching `.txz` package. Attach both files to a GitHub
-release tagged `v<version>`, where `<version>` is the
-content of the `VERSION` file.
+matching `.txz` package. Slackware's `makepkg` is used when
+available, otherwise `tar` and `xz` create the same archive.
 
 ### Installing on Unraid
 
@@ -189,7 +198,6 @@ switching and reboot persistence.
 - Further stability and security improvements
 - Extended provider abstraction
 - Improved operation auditing
-- Automated release workflow
 - Public plugin distribution
 - Unraid Community Applications integration
 
