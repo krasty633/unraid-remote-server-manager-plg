@@ -1,23 +1,39 @@
 <?xml version="1.0" standalone="yes"?>
+<!DOCTYPE PLUGIN [
+<!ENTITY name       "remote.server.manager">
+<!ENTITY author     "krasty633">
+<!ENTITY version    "@VERSION@">
+<!ENTITY package    "@PACKAGE@">
+<!ENTITY github     "krasty633/unraid-remote-server-manager-plg">
+<!ENTITY pluginURL  "https://github.com/&github;/releases/latest/download/&name;.plg">
+<!ENTITY packageURL "https://github.com/&github;/releases/download/v&version;/&package;">
+<!ENTITY support    "https://github.com/&github;/issues">
+]>
 
 <PLUGIN
-    name="remote.server.manager"
-    author="Remote Server Manager"
-    version="@VERSION@"
+    name="&name;"
+    author="&author;"
+    version="&version;"
+    pluginURL="&pluginURL;"
+    support="&support;"
     launch="RemoteServerManager"
     icon="server"
     min="7.4.1">
 
 <CHANGES>
-### @VERSION@
-- Remove disk pool dependencies.
-- Store KVM credentials on persistent boot storage.
-- Persist pending power operations on boot storage.
-- Consolidate runtime management locks.
-- Remove legacy server-specific power operations.
-- Preserve native offline installation and boot persistence.
-- Preserve persistent configuration during removal.
+### &version;
+- Parse KVM credentials as data instead of executing them.
+- Allow resolving an unconfirmed power operation in the WebGUI.
+- Support updates through the Unraid plugin manager.
+- Download the package from GitHub releases when it is not cached.
+- Updates and removal suspend power management instead of failing.
 </CHANGES>
+
+<!-- Package: downloaded only when it is not cached on the flash drive. -->
+<FILE Name="/boot/config/plugins/&name;/&package;">
+<URL>&packageURL;</URL>
+<SHA256>@SHA256@</SHA256>
+</FILE>
 
 <FILE Run="/bin/bash">
 <INLINE><![CDATA[
@@ -34,6 +50,7 @@ PERSISTENT="/boot/config/plugins/$NAME"
 STATE_DIR="$PERSISTENT/state"
 PENDING="$STATE_DIR/server-start.pending"
 PLUGIN="/usr/local/emhttp/plugins/$NAME"
+MARKER="$RUNTIME/power-enabled"
 
 fail() {
     echo "ERROR - $*" >&2
@@ -47,91 +64,23 @@ mountpoint -q /boot ||
 
 install -d -m 700 "$RUNTIME"
 
+# Holding both locks guarantees that no power or KVM operation runs
+# while the package is replaced.
 exec 8>>"$RUNTIME/worker.lock"
 flock -n 8 ||
-    fail "Operation in progress"
+    fail "A power operation is running. Retry when it has finished."
 
 exec 9>>"$CONTROL_LOCK"
 flock -n 9 ||
-    fail "KVM operation in progress"
+    fail "A KVM operation is running. Retry in a moment."
 
-is_boot_install() {
-    local pid="$PPID"
-    local parent
-    local arg
-    local depth=0
-    local record
+mkdir -p -- "$STATE_DIR" "$PERSISTENT/secrets"
 
-    [[ ! -e "$PLUGIN" && ! -L "$PLUGIN" ]] ||
-        return 1
-
-    [[ ! -e "/var/log/plugins/$NAME.plg" &&
-       ! -L "/var/log/plugins/$NAME.plg" ]] ||
-        return 1
-
-    for record in /var/log/packages/"$NAME"-*; do
-        [[ ! -e "$record" && ! -L "$record" ]] ||
-            return 1
-    done
-
-    while [[ "$pid" =~ ^[0-9]+$ ]] &&
-          (( pid > 1 && depth < 32 )); do
-
-        [[ -r "/proc/$pid/cmdline" ]] ||
-            return 1
-
-        while IFS= read -r -d "" arg; do
-            if [[ "$arg" == "/etc/rc.d/rc.local" ]]; then
-                return 0
-            fi
-        done < "/proc/$pid/cmdline"
-
-        parent=$(awk '/^PPid:/ {print $2}'  "/proc/$pid/status") || return 1
-
-        [[ "$parent" != "$pid" ]] || return 1
-
-        pid="$parent"
-        depth=$((depth + 1))
-    done
-
-    return 1
-}
-
-if is_boot_install; then
-    echo "Installation context: BOOT"
-    echo "Pending operation markers will be preserved."
-else
-    echo "Installation context: LIVE"
-
-    for record in /var/log/packages/"$NAME"-*; do
-        if [[ -e "$record" || -L "$record" ]]; then
-            [[ "${record##*/}" == "@PACKAGE_ID@" ]] ||
-                fail "Installed package requires controlled removal before installation"
-        fi
-    done
-
-    if [[ -e "$PLUGIN" || -L "$PLUGIN" ]]; then
-        [[ -d "$PLUGIN" && ! -L "$PLUGIN" &&
-           -f "$PLUGIN/RemoteServerManager.page" &&
-           ! -L "$PLUGIN/RemoteServerManager.page" ]] ||
-            fail "Existing plugin installation cannot be verified"
-
-        grep -Fq "Version @VERSION@" \
-            "$PLUGIN/RemoteServerManager.page" ||
-            fail "Installed version requires controlled removal before installation"
-    fi
-
-    [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
-       -r "$STATE_DIR" && -x "$STATE_DIR" ]] ||
-        fail "Persistent state directory unavailable"
-
-    if [[ -e "$PENDING" || -L "$PENDING" ]]; then
-        fail "Unresolved power operation: server-start.pending"
-    fi
-fi
+[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" ]] ||
+    fail "Persistent state directory unavailable"
 
 [[ -f "$PACKAGE" && ! -L "$PACKAGE" ]] ||
-    fail "Local package unavailable"
+    fail "Package unavailable"
 
 echo "=== Package Integrity ==="
 
@@ -139,11 +88,13 @@ printf '%s  %s\n' "$CHECKSUM" "$PACKAGE" |
     sha256sum -c - ||
     fail "Package integrity validation failed"
 
-echo "=== Disable Power Management ==="
+echo "=== Suspend Power Management ==="
 
-if [[ -e "$RUNTIME/power-enabled" || -L "$RUNTIME/power-enabled" ]]; then
-    fail "Disable power management before modifying the plugin"
-fi
+# Restored below from the persistent setting.
+rm -f -- "$MARKER" 2>/dev/null || true
+
+[[ ! -e "$MARKER" && ! -L "$MARKER" ]] ||
+    fail "Unable to suspend power management"
 
 echo "=== Install Package ==="
 
@@ -167,9 +118,17 @@ grep -Fq "Version @VERSION@" \
     "$PLUGIN/RemoteServerManager.page" ||
     fail "Installed version mismatch"
 
-[[ ! -e "$RUNTIME/power-enabled" &&
-   ! -L "$RUNTIME/power-enabled" ]] ||
+[[ ! -e "$MARKER" && ! -L "$MARKER" ]] ||
     fail "Power management unexpectedly enabled"
+
+echo "=== Remove Outdated Packages ==="
+
+for OLD in "$PERSISTENT/$NAME"-*.txz; do
+    if [[ -f "$OLD" && "$OLD" != "$PACKAGE" ]]; then
+        rm -f -- "$OLD"
+        echo "Removed ${OLD##*/}"
+    fi
+done
 
 echo "=== Restore Persistent Power Settings ==="
 
@@ -184,39 +143,25 @@ VALIDATOR="$PLUGIN/scripts/validate-power-settings.php"
 
 POWER_STATE="DISABLED"
 
-if [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
-      -r "$STATE_DIR" && -x "$STATE_DIR" &&
-      ! -e "$PENDING" && ! -L "$PENDING" ]]; then
+if [[ -e "$PENDING" || -L "$PENDING" ]]; then
+    echo "Unresolved power operation found."
+    echo "Resolve it in the WebGUI, then enable power management again."
 
-    if /usr/bin/php -d auto_prepend_file= "$VALIDATOR"; then
+elif /usr/bin/php -d auto_prepend_file= "$VALIDATOR"; then
 
-        mountpoint -q /boot ||
-            fail "Boot storage unavailable"
-
-        if ! (
-            set -o noclobber
-            : > "$RUNTIME/power-enabled"
-        ); then
-            fail "Unable to create runtime power marker"
-        fi
-
-        if ! chmod 600 "$RUNTIME/power-enabled"; then
-            rm -f -- "$RUNTIME/power-enabled"
-            fail "Unable to secure runtime power marker"
-        fi
-
-        if [[ ! -f "$RUNTIME/power-enabled" ||
-              -L "$RUNTIME/power-enabled" ]] ||
-           ! /usr/bin/php -d auto_prepend_file= "$VALIDATOR"; then
-
-            rm -f -- "$RUNTIME/power-enabled"
-            fail "Power settings verification failed"
-        fi
-
-        POWER_STATE="ENABLED"
+    if ! (
+        set -o noclobber
+        : > "$MARKER"
+    ); then
+        fail "Unable to create runtime power marker"
     fi
-else
-    echo "Power management restoration blocked by persistent state."
+
+    if ! chmod 600 "$MARKER"; then
+        rm -f -- "$MARKER"
+        fail "Unable to secure runtime power marker"
+    fi
+
+    POWER_STATE="ENABLED"
 fi
 
 echo
@@ -237,8 +182,8 @@ PACKAGE="@PACKAGE_ID@"
 RUNTIME="/run/remote-server-manager"
 CONTROL_LOCK="$RUNTIME/management.lock"
 PERSISTENT="/boot/config/plugins/$NAME"
-STATE_DIR="$PERSISTENT/state"
-PENDING="$STATE_DIR/server-start.pending"
+PENDING="$PERSISTENT/state/server-start.pending"
+MARKER="$RUNTIME/power-enabled"
 
 fail() {
     echo "ERROR - $*" >&2
@@ -247,30 +192,22 @@ fail() {
 
 echo "=== Remote Server Manager Removal ==="
 
-mountpoint -q /boot ||
-    fail "Boot storage unavailable"
-
 install -d -m 700 "$RUNTIME"
 
 exec 8>>"$RUNTIME/worker.lock"
 flock -n 8 ||
-    fail "Operation in progress"
+    fail "A power operation is running. Retry when it has finished."
 
 exec 9>>"$CONTROL_LOCK"
 flock -n 9 ||
-    fail "KVM operation in progress"
+    fail "A KVM operation is running. Retry in a moment."
 
-[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
-   -r "$STATE_DIR" && -x "$STATE_DIR" ]] ||
-    fail "Persistent state directory unavailable"
+echo "=== Suspend Power Management ==="
 
-if [[ -e "$PENDING" || -L "$PENDING" ]]; then
-    fail "Unresolved power operation: server-start.pending"
-fi
+rm -f -- "$MARKER" 2>/dev/null || true
 
-if [[ -e "$RUNTIME/power-enabled" || -L "$RUNTIME/power-enabled" ]]; then
-    fail "Disable power management before modifying the plugin"
-fi
+[[ ! -e "$MARKER" && ! -L "$MARKER" ]] ||
+    fail "Unable to suspend power management"
 
 echo "=== Remove Package ==="
 
@@ -278,9 +215,11 @@ removepkg "$PACKAGE"
 
 echo
 echo "Remote Server Manager removed."
-echo "Persistent configuration preserved."
-echo "Cached package preserved."
-echo "Operation history preserved."
+echo "Persistent configuration preserved in $PERSISTENT."
+
+if [[ -e "$PENDING" || -L "$PENDING" ]]; then
+    echo "Unresolved power operation marker preserved."
+fi
 ]]></INLINE>
 </FILE>
 

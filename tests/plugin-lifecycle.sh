@@ -5,8 +5,8 @@ umask 077
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="$REPO/source/usr/local/emhttp/plugins/remote.server.manager"
 TEMPLATE="$REPO/packaging/remote.server.manager.plg.in"
-VERSION="0.6.1-dev"
-PACKAGE="remote.server.manager-0.6.1_dev-noarch-1.txz"
+VERSION="0.7.0-dev"
+PACKAGE="remote.server.manager-0.7.0_dev-noarch-1.txz"
 
 TEST="$(mktemp -d /tmp/rsm-lifecycle.XXXXXX)"
 trap 'rm -rf -- "$TEST"' EXIT
@@ -80,7 +80,21 @@ echo "=== Remote Server Manager Lifecycle Tests ==="
 
     if ($xml === false) exit(1);
 
+    $downloads = 0;
+
     foreach ($xml->FILE as $file) {
+        if (!isset($file->INLINE)) {
+            if ((string) $file["Name"] !== "/boot/config/plugins/remote.server.manager/" . $argv[3] ||
+                !str_starts_with((string) $file->URL, "https://github.com/") ||
+                !str_ends_with((string) $file->URL, "/" . $argv[3]) ||
+                !preg_match("/^[a-f0-9]{64}$/D", (string) $file->SHA256)) {
+                exit(1);
+            }
+
+            $downloads++;
+            continue;
+        }
+
         $method = (string) $file["Method"] ?: "install";
 
         if (!in_array($method, ["install", "remove"], true)) {
@@ -102,12 +116,18 @@ echo "=== Remote Server Manager Lifecycle Tests ==="
             $script
         ) === false) exit(1);
     }
-' "$PLG" "$TEST"
+
+    if ($downloads !== 1 ||
+        !str_starts_with((string) $xml["pluginURL"], "https://github.com/") ||
+        !str_ends_with((string) $xml["pluginURL"], "/remote.server.manager.plg")) {
+        exit(1);
+    }
+' "$PLG" "$TEST" "$PACKAGE"
 
 bash -n "$TEST/install.sh"
 bash -n "$TEST/remove.sh"
 
-echo "PASS - Lifecycle script extraction"
+echo "PASS - Lifecycle script extraction and download descriptor"
 
 echo "=== Isolation Validation ==="
 
@@ -303,6 +323,19 @@ run_case() {
     fi
 }
 
+check_state() {
+    local NAME="$1"
+    shift
+
+    if "$@"; then
+        echo "PASS - $NAME"
+        PASS=$((PASS + 1))
+    else
+        echo "FAIL - $NAME"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
 for METHOD in install remove; do
 
     echo
@@ -326,22 +359,24 @@ for METHOD in install remove; do
 
     reset_case
     touch "$TEST/runtime/power-enabled"
-    run_case "$METHOD: Safety enabled" "$METHOD" 1 0
+    run_case "$METHOD: Active power management suspended" "$METHOD" 0 1
+    check_state "$METHOD: Runtime marker removed" \
+        test ! -e "$TEST/runtime/power-enabled"
 
     reset_case
     ln -s nonexistent "$TEST/runtime/power-enabled"
-    run_case "$METHOD: Safety dangling symlink" "$METHOD" 1 0
+    run_case "$METHOD: Dangling runtime marker removed" "$METHOD" 0 1
+    check_state "$METHOD: Dangling marker gone" \
+        test ! -L "$TEST/runtime/power-enabled"
 
-    for MARKER in server-start.pending
-    do
-        reset_case
-        touch "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER"
-        run_case "$METHOD: $MARKER" "$METHOD" 1 0
-
-        reset_case
-        ln -s nonexistent "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER"
-        run_case "$METHOD: $MARKER symlink" "$METHOD" 1 0
-    done
+    reset_case
+    echo "pending-test-data" > \
+        "$TEST/boot/config/plugins/remote.server.manager/state/server-start.pending"
+    run_case "$METHOD: Pending operation does not block" "$METHOD" 0 1 \
+        "Unresolved power operation"
+    check_state "$METHOD: Pending marker preserved" \
+        grep -Fxq "pending-test-data" \
+        "$TEST/boot/config/plugins/remote.server.manager/state/server-start.pending"
 
     reset_case
     touch "$TEST/package-failure"
@@ -350,71 +385,50 @@ for METHOD in install remove; do
 done
 
 echo
-echo "=== Persistent State Safety Tests ==="
+echo "=== Persistent State Tests ==="
 
-for METHOD in install remove; do
-    reset_case
+STATE_DIR="$TEST/boot/config/plugins/remote.server.manager/state"
 
-    STATE_DIR="$TEST/boot/config/plugins/remote.server.manager/state"
+reset_case
+rmdir "$STATE_DIR"
+run_case "Install: Missing state directory created" install 0 1
+check_state "Install: State directory exists" test -d "$STATE_DIR"
 
-    rmdir "$STATE_DIR"
+reset_case
+mv "$STATE_DIR" "$STATE_DIR.real"
+ln -s "$STATE_DIR.real" "$STATE_DIR"
+run_case "Install: Symlinked state directory rejected" \
+    install 1 0 "Persistent state directory unavailable"
 
-    run_case "$METHOD: Missing state directory" \
-        "$METHOD" 1 0 "Persistent state directory unavailable"
+reset_case
+rmdir "$STATE_DIR"
+run_case "Remove: Missing state directory" remove 0 1
 
-    reset_case
-
-    mv "$STATE_DIR" "$STATE_DIR.real"
-    ln -s "$STATE_DIR.real" "$STATE_DIR"
-
-    run_case "$METHOD: Symlinked state directory" \
-        "$METHOD" 1 0 "Persistent state directory unavailable"
-
-    reset_case
-
-    mkdir "$STATE_DIR/server-start.pending"
-
-    run_case "$METHOD: Directory pending marker" \
-        "$METHOD" 1 0 "Unresolved power operation"
-done
+reset_case
+mkdir "$STATE_DIR/server-start.pending"
+run_case "Install: Directory pending marker reported" \
+    install 0 1 "Unresolved power operation"
 
 echo
-echo "=== Direct Upgrade Protection Tests ==="
+echo "=== Upgrade Tests ==="
 
 reset_case
 touch "$TEST/packages/remote.server.manager-0.5.1_dev-noarch-1"
-
-run_case "Install: Legacy package rejected" \
-    install 1 0 "Installed package requires controlled removal"
+run_case "Install: Upgrade over older package" install 0 1
 
 reset_case
 mkdir -p "$TEST/plugins/remote.server.manager"
-
 echo "Version 0.5.1-dev" > \
     "$TEST/plugins/remote.server.manager/RemoteServerManager.page"
-
-run_case "Install: Legacy plugin directory rejected" \
-    install 1 0 "Installed version requires controlled removal"
+run_case "Install: Upgrade over older plugin directory" install 0 1
 
 reset_case
-mkdir -p "$TEST/plugins/remote.server.manager"
-
-run_case "Install: Unverifiable plugin rejected" \
-    install 1 0 "Existing plugin installation cannot be verified"
-
-reset_case
-touch "$TEST/packages/${PACKAGE%.txz}"
-touch "$TEST/packages/remote.server.manager-0.5.1_dev-noarch-1"
-
-run_case "Install: Mixed package versions rejected" \
-    install 1 0 "Installed package requires controlled removal"
-
-reset_case
-ln -s nonexistent \
-    "$TEST/packages/remote.server.manager-0.5.1_dev-noarch-1"
-
-run_case "Install: Dangling legacy package record rejected" \
-    install 1 0 "Installed package requires controlled removal"
+OLD_PACKAGE="$TEST/boot/config/plugins/remote.server.manager/remote.server.manager-0.5.1_dev-noarch-1.txz"
+touch "$OLD_PACKAGE"
+run_case "Install: Outdated cached package" install 0 1
+check_state "Install: Outdated cached package removed" test ! -e "$OLD_PACKAGE"
+check_state "Install: Current package kept" \
+    test -f "$TEST/boot/config/plugins/remote.server.manager/$PACKAGE"
 
 echo
 echo "=== Installation Specific Tests ==="
@@ -474,96 +488,9 @@ fi
 
 echo
 
-echo
-echo "=== Boot Lifecycle Tests ==="
-
-boot_context() {
-    printf '%s\0' /bin/bash /tmp/inline.sh \
-        > "$TEST/proc/100/cmdline"
-
-    printf 'PPid:\t200\n' \
-        > "$TEST/proc/100/status"
-
-    printf '%s\0' /bin/bash /etc/rc.d/rc.local \
-        > "$TEST/proc/200/cmdline"
-
-    printf 'PPid:\t1\n' \
-        > "$TEST/proc/200/status"
-}
-
-reset_case
-boot_context
-touch "$TEST/cache-unavailable"
-run_case "Boot: Cache unavailable" install 0 1
-
-for MARKER in server-start.pending
-do
-    reset_case
-    boot_context
-
-    echo "pending-test-data" > "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER"
-
-    run_case "Boot: $MARKER" install 0 1
-
-    if [[ "$(cat "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER")" == "pending-test-data" ]]; then
-        echo "PASS - Boot: $MARKER preserved"
-        PASS=$((PASS + 1))
-    else
-        echo "FAIL - Boot: $MARKER modified"
-        FAIL=$((FAIL + 1))
-    fi
-
-    reset_case
-    boot_context
-
-    ln -s nonexistent "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER"
-
-    run_case "Boot: $MARKER symlink" install 0 1
-
-    if [[ -L "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER" ]] &&
-       [[ "$(readlink "$TEST/boot/config/plugins/remote.server.manager/state/$MARKER")" == "nonexistent" ]]; then
-        echo "PASS - Boot: Pending symlink preserved"
-        PASS=$((PASS + 1))
-    else
-        echo "FAIL - Boot: Pending symlink modified"
-        FAIL=$((FAIL + 1))
-    fi
-done
-
-reset_case
-boot_context
-touch "$TEST/runtime/power-enabled"
-run_case "Boot: Safety enabled" install 1 0
-
-reset_case
-boot_context
-touch "$TEST/cache-unavailable"
-mkdir -p "$TEST/plugins/remote.server.manager"
-run_case "Boot: Existing plugin directory" install 1 0
-
-reset_case
-boot_context
-touch "$TEST/cache-unavailable"
-touch "$TEST/registrations/remote.server.manager.plg"
-touch "$TEST/boot/config/plugins/remote.server.manager/state/server-start.pending"
-run_case "Boot: Existing plugin registration" install 1 0
-
-reset_case
-boot_context
-touch "$TEST/cache-unavailable"
-touch "$TEST/packages/remote.server.manager-test"
-run_case "Boot: Existing package registration" install 1 0
-
-reset_case
-boot_context
-touch "$TEST/cache-unavailable"
-rm "$TEST/proc/200/cmdline"
-touch "$TEST/boot/config/plugins/remote.server.manager/state/server-start.pending"
-run_case "Boot: Unknown process ancestry" install 1 0
-
 reset_case
 touch "$TEST/boot-unavailable"
-run_case "Remove: Boot storage unavailable" remove 1 0
+run_case "Remove: Boot storage unavailable" remove 0 1
 
 echo
 echo "=== Runtime History Preservation ==="
@@ -618,12 +545,9 @@ assert_power_state() {
     fi
 }
 
-for CONTEXT in Boot Live; do
+for CONTEXT in Install; do
 
     reset_case
-    if [[ "$CONTEXT" == "Boot" ]]; then
-        boot_context
-    fi
 
     write_settings true
     BEFORE=$(sha256sum "$SETTINGS")
@@ -635,9 +559,6 @@ for CONTEXT in Boot Live; do
     [[ "$(sha256sum "$SETTINGS")" == "$BEFORE" ]]
 
     reset_case
-    if [[ "$CONTEXT" == "Boot" ]]; then
-        boot_context
-    fi
 
     write_settings false
     BEFORE=$(sha256sum "$SETTINGS")
@@ -649,9 +570,6 @@ for CONTEXT in Boot Live; do
     [[ "$(sha256sum "$SETTINGS")" == "$BEFORE" ]]
 
     reset_case
-    if [[ "$CONTEXT" == "Boot" ]]; then
-        boot_context
-    fi
 
     run_case "$CONTEXT: Missing settings remain disabled" \
         install 0 1 "Power management: DISABLED"
@@ -660,9 +578,6 @@ for CONTEXT in Boot Live; do
     [[ ! -e "$SETTINGS" && ! -L "$SETTINGS" ]]
 
     reset_case
-    if [[ "$CONTEXT" == "Boot" ]]; then
-        boot_context
-    fi
 
     printf 'invalid-json\n' > "$SETTINGS"
     BEFORE=$(sha256sum "$SETTINGS")
@@ -674,9 +589,6 @@ for CONTEXT in Boot Live; do
     [[ "$(sha256sum "$SETTINGS")" == "$BEFORE" ]]
 
     reset_case
-    if [[ "$CONTEXT" == "Boot" ]]; then
-        boot_context
-    fi
 
     printf '{"schema_version":2,"power_enabled":true}\n' \
         > "$SETTINGS"
@@ -687,9 +599,6 @@ for CONTEXT in Boot Live; do
     assert_power_state DISABLED
 
     reset_case
-    if [[ "$CONTEXT" == "Boot" ]]; then
-        boot_context
-    fi
 
     printf '{"schema_version":1,"power_enabled":"true"}\n' \
         > "$SETTINGS"
@@ -700,9 +609,6 @@ for CONTEXT in Boot Live; do
     assert_power_state DISABLED
 
     reset_case
-    if [[ "$CONTEXT" == "Boot" ]]; then
-        boot_context
-    fi
 
     write_settings true
     mv "$SETTINGS" "$TEST/settings-target.json"
@@ -718,9 +624,6 @@ for CONTEXT in Boot Live; do
     [[ "$(sha256sum "$TEST/settings-target.json")" == "$BEFORE" ]]
 
     reset_case
-    if [[ "$CONTEXT" == "Boot" ]]; then
-        boot_context
-    fi
 
     ln -s nonexistent "$SETTINGS"
 
@@ -734,46 +637,40 @@ for CONTEXT in Boot Live; do
 done
 
 reset_case
-boot_context
 write_settings true
 printf 'pending-test-data\n' > "$PENDING"
 
 BEFORE=$(sha256sum "$SETTINGS" "$PENDING")
 
-run_case "Boot: Pending operation prevents restoration" \
+run_case "Install: Pending operation prevents restoration" \
     install 0 1 "Power management: DISABLED"
 
 assert_power_state DISABLED
 [[ "$(sha256sum "$SETTINGS" "$PENDING")" == "$BEFORE" ]]
 
 reset_case
-boot_context
-write_settings true
-ln -s nonexistent "$PENDING"
-
-run_case "Boot: Pending symlink prevents restoration" \
-    install 0 1 "Power management: DISABLED"
-
-assert_power_state DISABLED
-[[ -L "$PENDING" ]]
-[[ "$(readlink "$PENDING")" == "nonexistent" ]]
-
-reset_case
-boot_context
 write_settings true
 rmdir "$(dirname "$PENDING")"
 
-run_case "Boot: Missing state directory prevents restoration" \
-    install 0 1 "Power management: DISABLED"
+run_case "Install: Recreated state directory allows restoration" \
+    install 0 1 "Power management: ENABLED"
 
-assert_power_state DISABLED
+assert_power_state ENABLED
 
 reset_case
-boot_context
+write_settings true
+touch "$TEST/runtime/power-enabled"
+
+run_case "Install: Update keeps enabled power management" \
+    install 0 1 "Power management: ENABLED"
+
+assert_power_state ENABLED
+
+reset_case
 write_settings true
 touch "$TEST/boot-unavailable"
 
-run_case "Boot: Storage unavailable with enabled settings" \
+run_case "Install: Storage unavailable with enabled settings" \
     install 1 0
 
 assert_power_state DISABLED

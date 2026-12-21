@@ -85,7 +85,7 @@ Title="Remote Server Manager"
 
 <div class="rsm-operation-panel">
     <h3>Operation Status</h3>
-    <span class="rsm-version">Version 0.6.1-dev</span>
+    <span class="rsm-version">Version 0.7.0-dev</span>
 
     <table class="rsm-operation-table">
         <tr>

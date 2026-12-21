@@ -5,12 +5,35 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [Unreleased]
+## [Unreleased] - 0.7.0-dev
+
+### Security
+
+- KVM credentials are parsed as `KEY=VALUE` data instead of
+  being executed with `source` as root.
+
+### Added
+
+- WebGUI action to resolve an unconfirmed power operation,
+  with server and start time shown before confirmation.
+- Plugin download URL and `pluginURL` for installation and
+  updates through the Unraid plugin manager.
+
+### Changed
+
+- Updates no longer require removing the previous version.
+- Installation and removal suspend power management instead
+  of failing, and are no longer blocked by a pending marker.
+- Installation creates the persistent state directory.
+- Outdated cached packages are removed after an update.
+- Boot-time installation is no longer detected through the
+  process tree.
 
 ### Documentation
 
 - Added project README.
 - Added release changelog.
+- Documented installation, credentials and pending markers.
 
 ## [0.6.1-dev] - 2026-12-07
 
