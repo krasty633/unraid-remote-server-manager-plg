@@ -34,8 +34,12 @@ require_once __DIR__ . "/kvm-api.php";
 require_once __DIR__ . "/kvm-switch-api.php";
 require_once __DIR__ . "/server-config-api.php";
 require_once __DIR__ . "/settings-api.php";
+require_once __DIR__ . "/pending-api.php";
 
 switch ($_POST["action"] ?? "") {
+    case "pending_resolve":
+        pendingResolve();
+        break;
     case "power_settings_save":
         powerSettingsSave();
         break;

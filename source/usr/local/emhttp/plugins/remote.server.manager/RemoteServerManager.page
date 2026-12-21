@@ -111,7 +111,12 @@ Title="Remote Server Manager"
         </tr>
         <tr>
             <td>Pending Operation</td>
-            <td id="rsm-pending">Unknown</td>
+            <td>
+                <span id="rsm-pending">Unknown</span>
+                <button type="button" id="rsm-pending-resolve" hidden disabled>
+                    Mark as resolved
+                </button>
+            </td>
         </tr>
         <tr>
             <td>Current Operation</td>
