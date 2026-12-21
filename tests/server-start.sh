@@ -19,13 +19,15 @@ mkdir -p \
     "$TEST/bin"
 
 # Replace all production paths in the isolated worker.
-sed \
-    -e "s|/boot/config/plugins/remote.server.manager|$TEST/persistent|g" \
-    -e "s|/run/remote-server-manager|$TEST/runtime|g" \
-    -e "s|/usr/bin/php|$TEST/bin/php|g" \
-    -e "s|/bin/ping|$TEST/bin/ping|g" \
-    -e 's|mountpoint -q /boot|mountpoint -q /|g' \
-    "$SOURCE/server-start.sh" > "$TEST/scripts/server-start.sh"
+for SCRIPT in server-start preconditions; do
+    sed \
+        -e "s|/boot/config/plugins/remote.server.manager|$TEST/persistent|g" \
+        -e "s|/run/remote-server-manager|$TEST/runtime|g" \
+        -e "s|/usr/bin/php|$TEST/bin/php|g" \
+        -e "s|/bin/ping|$TEST/bin/ping|g" \
+        -e 's|mountpoint -q /boot|mountpoint -q /|g' \
+        "$SOURCE/$SCRIPT.sh" > "$TEST/scripts/$SCRIPT.sh"
+done
 
 mkdir -p "$TEST/include"
 
@@ -216,6 +218,7 @@ grep -Fq "$TEST/bin/ping" "$WORKER"
 if grep -En \
     '/mnt/cache|/mnt/remotes|/boot/config|/run/remote-server-manager|/var/lock/unraid2-control.lock|/usr/local/emhttp/plugins/remote.server.manager' \
     "$WORKER" \
+    "$TEST/scripts/preconditions.sh" \
     "$TEST/include/settings.php" \
     "$TEST/scripts/validate-power-settings.php"
 then
@@ -234,7 +237,9 @@ grep -Fq "string \$mountpoint = '/'" \
 grep -Fxq "require_once __DIR__ . '/../include/settings.php';" \
     "$TEST/scripts/validate-power-settings.php"
 
-[[ "$(grep -c 'validate-power-settings.php' "$WORKER")" -eq 3 ]]
+# Power settings are checked at three checkpoints via preconditions.sh.
+grep -Fq "$TEST/bin/php" "$TEST/scripts/preconditions.sh"
+[[ "$(grep -c 'rsm_check_power' "$WORKER")" -eq 3 ]]
 
 /usr/bin/php -d auto_prepend_file= -l "$TEST/include/settings.php"
 /usr/bin/php -d auto_prepend_file= -l "$TEST/scripts/validate-power-settings.php"

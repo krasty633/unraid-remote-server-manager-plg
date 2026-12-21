@@ -1,6 +1,6 @@
 # Remote Server Manager for Unraid
 
-![Version](https://img.shields.io/badge/version-0.7.1--dev-blue)
+![Version](https://img.shields.io/badge/version-0.7.2--dev-blue)
 ![Status](https://img.shields.io/badge/status-development-orange)
 ![Platform](https://img.shields.io/badge/platform-Unraid-orange)
 ![Tests](https://img.shields.io/badge/regression%20suites-21%20passed-brightgreen)
@@ -118,7 +118,7 @@ Community Applications distribution is not yet available.
 
 This creates `dist/remote.server.manager.plg` and the
 matching `.txz` package. Attach both files to a GitHub
-release tagged `v<version>` (for example `v0.7.1-dev`).
+release tagged `v<version>` (for example `v0.7.2-dev`).
 
 ### Installing on Unraid
 
@@ -207,7 +207,7 @@ The v0.6.1-dev release has been validated through:
 
 ## Project Status
 
-Current development release: **v0.7.1-dev**
+Current development release: **v0.7.2-dev**
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 

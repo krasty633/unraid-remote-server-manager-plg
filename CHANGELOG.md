@@ -5,7 +5,7 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [Unreleased] - 0.7.1-dev
+## [Unreleased] - 0.7.2-dev
 
 ### Security
 
@@ -19,8 +19,18 @@ The project is currently in its development phase.
 - Plugin download URL and `pluginURL` for installation and
   updates through the Unraid plugin manager.
 
+### Fixed
+
+- A start, KVM switch or settings change that coincided with a
+  status refresh failed with "Another operation is running".
+  Status requests now take a shared lock, and operations wait
+  briefly (3 s for the worker lock, 15 s for the KVM lock).
+
 ### Changed
 
+- Power, storage and pending checks live in one shared
+  `scripts/preconditions.sh` instead of being repeated in the
+  launcher, worker and KVM switch scripts.
 - KVM sessions are cached in RAM and reused for up to one hour.
   A cached session is checked with a read-only request first;
   if the KVM rejects it, the plugin logs in again.

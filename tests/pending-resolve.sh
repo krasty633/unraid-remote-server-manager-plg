@@ -110,8 +110,19 @@ check "Marker kept while operation runs" [ -f "$PENDING" ]
 ) 9>>"$RUNTIME/management.lock"
 check "KVM operation blocks resolution" [ $? -eq 0 ]
 
-OUT=$(api resolve 1700000000)
-check "Matching timestamp resolves" \
+# A status request holding the worker lock (shared) briefly must
+# not make the resolution fail.
+(
+    exec 7>>"$RUNTIME/worker.lock"
+    flock -s 7
+    sleep 1
+) &
+HOLDER=$!
+sleep 0.2
+
+OUT=$(RSM_LOCK_WAIT=3 api resolve 1700000000)
+wait "$HOLDER"
+check "Matching timestamp resolves while status lock is held briefly" \
     grep -Fq '"ok":true,"resolved":true,"server_id":"omv"' <<< "$OUT"
 check "Pending marker removed" [ ! -e "$PENDING" ]
 check "Resolved marker kept for reference" \

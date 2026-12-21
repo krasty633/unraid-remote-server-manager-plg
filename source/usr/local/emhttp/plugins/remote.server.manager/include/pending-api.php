@@ -15,8 +15,6 @@ function resolvePendingOperation(
     string $expected,
     string $directory = RSM_STATE_DIR
 ): array {
-    requireBootStorage();
-
     $pending = readPendingOperation($directory);
 
     if ($pending === null) {
@@ -74,47 +72,6 @@ function resolvePendingOperation(
     ];
 }
 
-/**
- * Run a callback while holding the worker and management locks.
- * Unlike withRegistryLocks() a pending marker does not block.
- */
-function withOperationLocks(callable $callback): array
-{
-    ensureRuntime();
-
-    $worker = fopen(RSM_RUNTIME . '/worker.lock', 'c');
-
-    if ($worker === false) {
-        throw new RuntimeException('Worker lock unavailable');
-    }
-
-    try {
-        if (!flock($worker, LOCK_EX | LOCK_NB)) {
-            throw new RegistryBlocked('Operation in progress');
-        }
-
-        $management = fopen(RSM_MANAGEMENT_LOCK, 'c');
-
-        if ($management === false) {
-            throw new RuntimeException('Management lock unavailable');
-        }
-
-        try {
-            if (!flock($management, LOCK_EX | LOCK_NB)) {
-                throw new RegistryBlocked('KVM operation in progress');
-            }
-
-            return $callback();
-
-        } finally {
-            fclose($management);
-        }
-
-    } finally {
-        fclose($worker);
-    }
-}
-
 function pendingResolve(): never
 {
     $expected = $_POST['started_at'] ?? null;
@@ -128,8 +85,9 @@ function pendingResolve(): never
     }
 
     try {
-        $response = withOperationLocks(
-            fn() => resolvePendingOperation($expected)
+        $response = withRegistryLocks(
+            fn() => resolvePendingOperation($expected),
+            true
         );
 
     } catch (RegistryConflict | RegistryBlocked $e) {

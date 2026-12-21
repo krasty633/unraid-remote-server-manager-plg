@@ -24,6 +24,39 @@ function ensureRuntime(): void
     }
 }
 
+/**
+ * Acquire an exclusive lock, waiting up to $seconds for short-lived
+ * holders such as status requests to release it.
+ */
+function acquireLock($handle, float $seconds): bool
+{
+    $deadline = microtime(true) + $seconds;
+
+    while (true) {
+        if (flock($handle, LOCK_EX | LOCK_NB)) {
+            return true;
+        }
+
+        if (microtime(true) >= $deadline) {
+            return false;
+        }
+
+        usleep(100000);
+    }
+}
+
+/**
+ * Lock wait in seconds. The environment override exists for tests.
+ */
+function lockWait(string $name, float $default): float
+{
+    $value = getenv($name);
+
+    return is_string($value) && is_numeric($value)
+        ? max(0.0, (float) $value)
+        : $default;
+}
+
 function readJob(): array
 {
     $file = RSM_RUNTIME . '/operation.json';
@@ -71,7 +104,9 @@ function jobStatus(): never
         ], 503);
     }
 
-    $available = flock($lock, LOCK_EX | LOCK_NB);
+    // A shared lock is enough to detect a running worker and does
+    // not block concurrent status requests from other tabs.
+    $available = flock($lock, LOCK_SH | LOCK_NB);
     $active = !$available;
 
     $state = readJob();

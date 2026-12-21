@@ -28,6 +28,8 @@
 - Download the package from GitHub releases when it is not cached.
 - Updates and removal suspend power management instead of failing.
 - Reuse KVM sessions for up to one hour instead of logging in on every status refresh.
+- Fix "Another operation is running" when a start coincides with a status refresh.
+- Consolidate power operation preconditions.
 </CHANGES>
 
 <!-- Package: downloaded only when it is not cached on the flash drive. -->
@@ -68,11 +70,11 @@ install -d -m 700 "$RUNTIME"
 # Holding both locks guarantees that no power or KVM operation runs
 # while the package is replaced.
 exec 8>>"$RUNTIME/worker.lock"
-flock -n 8 ||
+flock -w "${RSM_LOCK_WAIT:-3}" 8 ||
     fail "A power operation is running. Retry when it has finished."
 
 exec 9>>"$CONTROL_LOCK"
-flock -n 9 ||
+flock -w "${RSM_KVM_LOCK_WAIT:-15}" 9 ||
     fail "A KVM operation is running. Retry in a moment."
 
 mkdir -p -- "$STATE_DIR" "$PERSISTENT/secrets"
@@ -196,11 +198,11 @@ echo "=== Remote Server Manager Removal ==="
 install -d -m 700 "$RUNTIME"
 
 exec 8>>"$RUNTIME/worker.lock"
-flock -n 8 ||
+flock -w "${RSM_LOCK_WAIT:-3}" 8 ||
     fail "A power operation is running. Retry when it has finished."
 
 exec 9>>"$CONTROL_LOCK"
-flock -n 9 ||
+flock -w "${RSM_KVM_LOCK_WAIT:-15}" 9 ||
     fail "A KVM operation is running. Retry in a moment."
 
 echo "=== Suspend Power Management ==="

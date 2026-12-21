@@ -20,12 +20,14 @@ mkdir -p \
 
 echo "=== Prepare Isolated Environment ==="
 
-sed \
-    -e "s|/boot/config/plugins/remote.server.manager|$TEST/persistent|g" \
-    -e "s|/run/remote-server-manager|$TEST/runtime|g" \
-    -e 's|mountpoint -q /boot|mountpoint -q /|' \
-    "$SOURCE/scripts/kvm-switch.sh" \
-    > "$TEST/scripts/kvm-switch.sh"
+for SCRIPT in kvm-switch preconditions; do
+    sed \
+        -e "s|/boot/config/plugins/remote.server.manager|$TEST/persistent|g" \
+        -e "s|/run/remote-server-manager|$TEST/runtime|g" \
+        -e 's|mountpoint -q /boot|mountpoint -q /|' \
+        "$SOURCE/scripts/$SCRIPT.sh" \
+        > "$TEST/scripts/$SCRIPT.sh"
+done
 
 cp "$SOURCE/scripts/validate-revision.php" \
     "$TEST/scripts/validate-revision.php"
@@ -95,6 +97,7 @@ grep -Fq "$TEST/servers.json" \
 if grep -Eq \
     '/mnt/cache|/boot/config|/run/remote-server-manager|/var/lock/unraid2-control.lock' \
     "$TEST/scripts/kvm-switch.sh" \
+    "$TEST/scripts/preconditions.sh" \
     "$TEST/include/servers.php"; then
 
     echo "FAIL - Production path detected"
