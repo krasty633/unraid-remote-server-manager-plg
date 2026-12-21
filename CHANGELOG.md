@@ -5,12 +5,48 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [Unreleased]
+## [Unreleased] - 0.7.2-dev
+
+### Security
+
+- KVM credentials are parsed as `KEY=VALUE` data instead of
+  being executed with `source` as root.
+
+### Added
+
+- WebGUI action to resolve an unconfirmed power operation,
+  with server and start time shown before confirmation.
+- Plugin download URL and `pluginURL` for installation and
+  updates through the Unraid plugin manager.
+
+### Fixed
+
+- A start, KVM switch or settings change that coincided with a
+  status refresh failed with "Another operation is running".
+  Status requests now take a shared lock, and operations wait
+  briefly (3 s for the worker lock, 15 s for the KVM lock).
+
+### Changed
+
+- Power, storage and pending checks live in one shared
+  `scripts/preconditions.sh` instead of being repeated in the
+  launcher, worker and KVM switch scripts.
+- KVM sessions are cached in RAM and reused for up to one hour.
+  A cached session is checked with a read-only request first;
+  if the KVM rejects it, the plugin logs in again.
+- Updates no longer require removing the previous version.
+- Installation and removal suspend power management instead
+  of failing, and are no longer blocked by a pending marker.
+- Installation creates the persistent state directory.
+- Outdated cached packages are removed after an update.
+- Boot-time installation is no longer detected through the
+  process tree.
 
 ### Documentation
 
 - Added project README.
 - Added release changelog.
+- Documented installation, credentials and pending markers.
 
 ## [0.6.1-dev] - 2026-12-07
 

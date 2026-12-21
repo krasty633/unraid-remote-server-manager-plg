@@ -17,7 +17,8 @@ install -d -m 700 /run/remote-server-manager
 exec 9>"$LOCK"
 flock -n 9 || exit 75
 
-source "$CONFIG"
+source "$SCRIPT_DIR/credentials.sh"
+load_kvm_credentials "$CONFIG" || exit 69
 source "$SCRIPT_DIR/providers/glinet-kvm.sh"
 
 cleanup() {

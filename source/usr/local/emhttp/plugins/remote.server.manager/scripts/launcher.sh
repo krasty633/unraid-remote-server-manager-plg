@@ -6,15 +6,14 @@ umask 077
 RUNTIME="/run/remote-server-manager"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKER="$SCRIPT_DIR/worker.sh"
-STATE_DIR="/boot/config/plugins/remote.server.manager/state"
 PROFILE="$SCRIPT_DIR/start-profile.php"
 REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"
-POWER_ENABLE="$RUNTIME/power-enabled"
 ACTION="${1:-}"
 SERVER_ID="${2:-}"
 REVISION="${3:-}"
 
 source "$SCRIPT_DIR/history.sh"
+source "$SCRIPT_DIR/preconditions.sh"
 
 [[ "$ACTION" == "server_start" ]] || exit 64
 [[ $# -eq 3 ]] || exit 64
@@ -23,27 +22,18 @@ source "$SCRIPT_DIR/history.sh"
 
 install -d -m 700 "$RUNTIME"
 
+# Wait briefly: status requests hold the lock for a moment.
 exec 9>"$RUNTIME/worker.lock"
-flock -n 9 || exit 75
+flock -w "${RSM_LOCK_WAIT:-3}" 9 || exit 75
 
 [[ -r "$REVISION_VALIDATOR" ]] || exit 69
 
 /usr/bin/php -d auto_prepend_file= \
     "$REVISION_VALIDATOR" "$REVISION" || exit $?
 
-[[ -f "$POWER_ENABLE" && ! -L "$POWER_ENABLE" ]] || exit 77
-
-/usr/bin/php -d auto_prepend_file= \
-    "$SCRIPT_DIR/validate-power-settings.php" || exit 77
-
-mountpoint -q /boot || exit 69
-
-[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
-   -r "$STATE_DIR" && -x "$STATE_DIR" ]] || exit 69
-
-PENDING="$STATE_DIR/server-start.pending"
-
-[[ ! -e "$PENDING" && ! -L "$PENDING" ]] || exit 76
+rsm_check_power || exit $?
+rsm_check_storage || exit $?
+rsm_check_no_pending || exit $?
 
 [[ -r "$PROFILE" ]] || exit 69
 

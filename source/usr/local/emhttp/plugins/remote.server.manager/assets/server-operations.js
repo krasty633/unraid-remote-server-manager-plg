@@ -11,6 +11,7 @@
     let persistentState = 'unknown';
     let runtimeState = 'unknown';
     let powerPending = true;
+    let pendingOperation = null;
     let lastCompletedJob = null;
     let statusObservedAt = 0;
 
@@ -65,6 +66,36 @@
             !powerPending &&
             !window.rsmKvmSwitch.isBusy() &&
             !window.rsmServerOverview.isBusy();
+    }
+
+    function canResolvePending() {
+        return !isBusy() &&
+            !requesting &&
+            hasFreshStatus() &&
+            powerPending &&
+            pendingOperation !== null &&
+            pendingOperation.resolvable === true &&
+            !window.rsmKvmSwitch.isBusy() &&
+            !window.rsmServerOverview.isBusy();
+    }
+
+    function describePending() {
+        if (!pendingOperation) {
+            return 'BLOCKED';
+        }
+
+        if (pendingOperation.resolvable !== true) {
+            return 'BLOCKED - invalid marker, remove it manually';
+        }
+
+        const server = pendingOperation.server_id || 'unknown server';
+        const started = Number.isFinite(pendingOperation.started_at)
+            ? new Date(pendingOperation.started_at * 1000)
+                .toLocaleString()
+            : 'unknown time';
+
+        return 'BLOCKED - unconfirmed start of ' + server +
+            ' (' + started + ')';
     }
 
     function canChangePowerSetting(enabled) {
@@ -123,6 +154,15 @@
 
         $('#rsm-power-disable')
             .prop('disabled', !canChangePowerSetting(false));
+
+        $('#rsm-pending-resolve')
+            .prop('hidden', !(
+                powerPending &&
+                !active &&
+                pendingOperation !== null &&
+                pendingOperation.resolvable === true
+            ))
+            .prop('disabled', !canResolvePending());
 
         const blocked =
             isBusy() ||
@@ -198,6 +238,12 @@
             persistentState === 'enabled' &&
             runtimeState === 'present';
         powerPending = data.power_pending !== false;
+        pendingOperation =
+            powerPending &&
+            data.pending_operation !== null &&
+            typeof data.pending_operation === 'object'
+                ? data.pending_operation
+                : null;
         statusObservedAt = Date.now();
 
         renderPowerState();
@@ -207,7 +253,7 @@
                 ? (active && job.action === 'server_start' &&
                     job.status === 'running'
                     ? 'IN PROGRESS'
-                    : 'BLOCKED')
+                    : describePending())
                 : 'None'
         );
 
@@ -301,6 +347,7 @@
         persistentState = 'unknown';
         runtimeState = 'unknown';
         powerPending = true;
+        pendingOperation = null;
         statusObservedAt = 0;
 
         $('#rsm-operation').text('STATUS UNAVAILABLE');
@@ -430,6 +477,54 @@
             window.alert(
                 xhr.responseJSON?.error ||
                 'Power settings update uncertain. Check status before rebooting.'
+            );
+        }).always(function () {
+            submitting = false;
+            pollJob();
+        });
+    });
+
+    $(document).on('click', '#rsm-pending-resolve', function () {
+        updateButtons();
+
+        if (this.disabled || !canResolvePending()) {
+            return;
+        }
+
+        const expected = pendingOperation.started_at;
+
+        if (!window.confirm(
+            describePending().replace(/^BLOCKED - /, '') + '.\n\n' +
+            'Check the server first: is it running, or is it still off?\n' +
+            'Marking the operation as resolved sends no power command. ' +
+            'It only unblocks starting, KVM switching and configuration changes.\n\n' +
+            'Mark as resolved?'
+        )) {
+            return;
+        }
+
+        if (!canResolvePending()) {
+            return;
+        }
+
+        submitting = true;
+        updateButtons();
+
+        request({
+            action: 'pending_resolve',
+            started_at: Number.isFinite(expected) ? String(expected) : ''
+        }).done(function (data) {
+            invalidateStatus();
+
+            if (data.ok !== true || data.resolved !== true) {
+                window.alert('Resolution not confirmed. Check status.');
+            }
+        }).fail(function (xhr) {
+            invalidateStatus();
+
+            window.alert(
+                xhr.responseJSON?.error ||
+                'Resolution uncertain. Check status.'
             );
         }).always(function () {
             submitting = false;

@@ -85,7 +85,7 @@ Title="Remote Server Manager"
 
 <div class="rsm-operation-panel">
     <h3>Operation Status</h3>
-    <span class="rsm-version">Version 0.6.1-dev</span>
+    <span class="rsm-version">Version 0.7.2-dev</span>
 
     <table class="rsm-operation-table">
         <tr>
@@ -111,7 +111,12 @@ Title="Remote Server Manager"
         </tr>
         <tr>
             <td>Pending Operation</td>
-            <td id="rsm-pending">Unknown</td>
+            <td>
+                <span id="rsm-pending">Unknown</span>
+                <button type="button" id="rsm-pending-resolve" hidden disabled>
+                    Mark as resolved
+                </button>
+            </td>
         </tr>
         <tr>
             <td>Current Operation</td>

@@ -39,15 +39,10 @@ network_status() {
 [[ $# -eq 1 ]] || exit 64
 [[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 64
 
-mountpoint -q /boot ||
-    die "Boot storage unavailable"
+source "$SCRIPT_DIR/preconditions.sh"
 
 [[ -f "$CONFIG" && -r "$CONFIG" && ! -L "$CONFIG" ]] ||
     die "KVM configuration unavailable"
-
-[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
-   -r "$STATE_DIR" && -w "$STATE_DIR" && -x "$STATE_DIR" ]] ||
-    die "Persistent state directory unavailable"
 
 install -d -m 700 "$RUNTIME"
 
@@ -61,20 +56,17 @@ else
     flock -n 8 || exit 75
 fi
 
+# Wait briefly: the KVM status request holds this lock for a moment.
 exec 9>"$LOCK"
-flock -n 9 || exit 75
+flock -w "${RSM_KVM_LOCK_WAIT:-15}" 9 || exit 75
 
-[[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
-    die "Power management disabled"
+# Checkpoint 1: before contacting the KVM.
+rsm_check_storage && rsm_check_power && rsm_check_no_pending ||
+    die "$RSM_REASON"
 
-/usr/bin/php -d auto_prepend_file= \
-    "$(dirname -- "${BASH_SOURCE[0]}")/validate-power-settings.php" ||
-    die "Persistent power management setting disabled or invalid"
-
-[[ ! -e "$PENDING" && ! -L "$PENDING" ]] ||
-    die "Unresolved power operation exists"
-
-source "$CONFIG"
+source "$SCRIPT_DIR/credentials.sh"
+load_kvm_credentials "$CONFIG" ||
+    die "KVM credentials invalid"
 source "$SCRIPT_DIR/providers/glinet-kvm.sh"
 
 PROFILE=$(
@@ -121,12 +113,10 @@ jq -e '.power == "off"' <<< "$STATE" >/dev/null ||
 [[ "$(network_status)" == "UNREACHABLE" ]] ||
     die "Network precondition changed"
 
-[[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
-    die "Power management disabled"
-
-/usr/bin/php -d auto_prepend_file= \
-    "$(dirname -- "${BASH_SOURCE[0]}")/validate-power-settings.php" ||
-    die "Persistent power management setting disabled or invalid"
+# Checkpoint 2: the ATX wait can take a while. Do not reserve a
+# pending operation if power management was disabled meanwhile.
+rsm_check_power ||
+    die "$RSM_REASON"
 
 kvm_verify_port "$PORT" "$PORT_ID" ||
     die "KVM port verification failed"
@@ -154,13 +144,9 @@ kvm_verify_port "$PORT" "$PORT_ID" ||
 sync -f "$PENDING" ||
     die "Unable to persist pending operation"
 
-# Revalidate critical preconditions after persistent storage sync.
-mountpoint -q /boot ||
-    die "Boot storage unavailable before power command"
-
-[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
-   -r "$STATE_DIR" && -w "$STATE_DIR" && -x "$STATE_DIR" ]] ||
-    die "Persistent state directory unavailable before power command"
+# Checkpoint 3: revalidate right before the physical command.
+rsm_check_storage ||
+    die "$RSM_REASON before power command"
 
 [[ -f "$PENDING" && -s "$PENDING" && ! -L "$PENDING" ]] ||
     die "Pending marker unavailable before power command"
@@ -184,12 +170,8 @@ jq -e \
 kvm_verify_port "$PORT" "$PORT_ID" ||
     die "KVM port changed before power command"
 
-[[ -f "$RUNTIME/power-enabled" && ! -L "$RUNTIME/power-enabled" ]] ||
-    die "Power management disabled before power command"
-
-/usr/bin/php -d auto_prepend_file= \
-    "$(dirname -- "${BASH_SOURCE[0]}")/validate-power-settings.php" ||
-    die "Persistent power management setting disabled or invalid"
+rsm_check_power ||
+    die "$RSM_REASON before power command"
 
 log "Sending single ATX power command"
 

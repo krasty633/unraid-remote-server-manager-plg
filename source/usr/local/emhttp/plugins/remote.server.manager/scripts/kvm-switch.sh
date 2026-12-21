@@ -21,23 +21,19 @@ REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"
 (( PORT <= 255 )) || exit 64
 [[ "$PORT_ID" =~ ^[1-9][0-9]*\.[1-9][0-9]*$ ]] || exit 64
 
-mountpoint -q /boot || exit 69
+source "$SCRIPT_DIR/preconditions.sh"
+
+rsm_check_storage || exit $?
 [[ -f "$CONFIG" && -r "$CONFIG" && ! -L "$CONFIG" ]] || exit 69
-
-STATE_DIR="$PERSISTENT/state"
-
-[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" &&
-   -r "$STATE_DIR" && -x "$STATE_DIR" ]] || exit 69
-
-PENDING="$STATE_DIR/server-start.pending"
 
 install -d -m 700 "$RUNTIME"
 
+# Wait briefly: status requests hold these locks for a moment.
 exec 8>"$RUNTIME/worker.lock"
-flock -n 8 || exit 75
+flock -w "${RSM_LOCK_WAIT:-3}" 8 || exit 75
 
 exec 9>"$LOCK"
-flock -n 9 || exit 75
+flock -w "${RSM_KVM_LOCK_WAIT:-15}" 9 || exit 75
 
 [[ -r "$REVISION_VALIDATOR" ]] || exit 69
 
@@ -45,12 +41,13 @@ flock -n 9 || exit 75
     "$REVISION_VALIDATOR" "$REVISION" || exit $?
 
 
-if [[ -e "$PENDING" || -L "$PENDING" ]]; then
-    echo "ERROR - Unresolved server start operation" >&2
+rsm_check_no_pending || {
+    echo "ERROR - $RSM_REASON" >&2
     exit 76
-fi
+}
 
-source "$CONFIG"
+source "$SCRIPT_DIR/credentials.sh"
+load_kvm_credentials "$CONFIG" || exit 69
 source "$SCRIPT_DIR/providers/glinet-kvm.sh"
 
 cleanup() {

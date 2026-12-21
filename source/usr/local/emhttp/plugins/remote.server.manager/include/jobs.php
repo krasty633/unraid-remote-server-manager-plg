@@ -7,6 +7,8 @@ require_once __DIR__ . "/settings.php";
 
 const RSM_RUNTIME = '/run/remote-server-manager';
 const RSM_LAUNCHER = '/usr/local/emhttp/plugins/remote.server.manager/scripts/launcher.sh';
+const RSM_STATE_DIR =
+    '/boot/config/plugins/remote.server.manager/state';
 
 function ensureRuntime(): void
 {
@@ -20,6 +22,39 @@ function ensureRuntime(): void
             ], 503);
         }
     }
+}
+
+/**
+ * Acquire an exclusive lock, waiting up to $seconds for short-lived
+ * holders such as status requests to release it.
+ */
+function acquireLock($handle, float $seconds): bool
+{
+    $deadline = microtime(true) + $seconds;
+
+    while (true) {
+        if (flock($handle, LOCK_EX | LOCK_NB)) {
+            return true;
+        }
+
+        if (microtime(true) >= $deadline) {
+            return false;
+        }
+
+        usleep(100000);
+    }
+}
+
+/**
+ * Lock wait in seconds. The environment override exists for tests.
+ */
+function lockWait(string $name, float $default): float
+{
+    $value = getenv($name);
+
+    return is_string($value) && is_numeric($value)
+        ? max(0.0, (float) $value)
+        : $default;
 }
 
 function readJob(): array
@@ -69,7 +104,9 @@ function jobStatus(): never
         ], 503);
     }
 
-    $available = flock($lock, LOCK_EX | LOCK_NB);
+    // A shared lock is enough to detect a running worker and does
+    // not block concurrent status requests from other tabs.
+    $available = flock($lock, LOCK_SH | LOCK_NB);
     $active = !$available;
 
     $state = readJob();
@@ -109,6 +146,9 @@ function jobStatus(): never
         $runtimeState === 'present';
 
     $powerPending = hasPendingPowerOperation();
+    $pendingOperation = $powerPending
+        ? readPendingOperation()
+        : null;
 
     if ($available) {
         flock($lock, LOCK_UN);
@@ -125,6 +165,7 @@ function jobStatus(): never
         'power_persistent_state' => $persistentState,
         'power_runtime_state' => $runtimeState,
         'power_pending' => $powerPending,
+        'pending_operation' => $pendingOperation,
         'log' => $log,
         'timestamp' => time()
     ]);
@@ -285,4 +326,52 @@ function hasPendingPowerOperation(
     clearstatcache(true, $path);
 
     return file_exists($path) || is_link($path);
+}
+
+/**
+ * Describe the pending power operation marker, if any.
+ *
+ * Returns null when no marker exists. Otherwise returns the marker
+ * details shown to the user before a manual resolution.
+ */
+function readPendingOperation(
+    string $directory = RSM_STATE_DIR
+): ?array {
+    $path = $directory . '/server-start.pending';
+
+    clearstatcache(true, $path);
+
+    if (!file_exists($path) && !is_link($path)) {
+        return null;
+    }
+
+    if (is_link($path) || !is_file($path)) {
+        return [
+            'resolvable' => false,
+            'server_id' => null,
+            'started_at' => null
+        ];
+    }
+
+    $marker = json_decode(
+        (string) @file_get_contents($path),
+        true
+    );
+
+    $serverId = is_array($marker) &&
+        is_string($marker['server_id'] ?? null) &&
+        preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/D', $marker['server_id'])
+        ? $marker['server_id']
+        : null;
+
+    $startedAt = is_array($marker) &&
+        is_int($marker['started_at'] ?? null)
+        ? $marker['started_at']
+        : null;
+
+    return [
+        'resolvable' => true,
+        'server_id' => $serverId,
+        'started_at' => $startedAt
+    ];
 }

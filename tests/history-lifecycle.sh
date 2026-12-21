@@ -16,7 +16,7 @@ mkdir -p "$RUNTIME" "$TEST/state"
 
 echo "=== Prepare Isolated Test Environment ==="
 
-cp "$SOURCE"/{launcher,worker,history}.sh "$TEST/"
+cp "$SOURCE"/{launcher,worker,history,preconditions}.sh "$TEST/"
 cp "$SOURCE/validate-power-settings.php" "$TEST/"
 cp "$SOURCE/../include/settings.php" "$TEST/"
 
@@ -38,6 +38,12 @@ sed -i \
 sed -i \
     -e "s|^RUNTIME=.*|RUNTIME=\"$RUNTIME\"|" \
     "$TEST/worker.sh"
+
+sed -i \
+    -e "s|^RSM_STATE_DIR=.*|RSM_STATE_DIR=\"$TEST/state\"|" \
+    -e "s|^RSM_POWER_MARKER=.*|RSM_POWER_MARKER=\"$RUNTIME/power-enabled\"|" \
+    -e 's|mountpoint -q /boot|mountpoint -q /|' \
+    "$TEST/preconditions.sh"
 
 cat > "$TEST/validate-revision.php" <<'PHP'
 <?php
@@ -76,8 +82,8 @@ for SCRIPT in launcher worker; do
     bash -n "$TEST/$SCRIPT.sh"
 done
 
-grep -Fxq "STATE_DIR=\"$TEST/state\"" "$TEST/launcher.sh"
-grep -Fq 'mountpoint -q / ||' "$TEST/launcher.sh"
+grep -Fxq "RSM_STATE_DIR=\"$TEST/state\"" "$TEST/preconditions.sh"
+grep -Fq 'mountpoint -q /; then' "$TEST/preconditions.sh"
 grep -Fq 'WORKER="$SCRIPT_DIR/worker.sh"' "$TEST/launcher.sh"
 grep -Fq 'PROFILE="$SCRIPT_DIR/start-profile.php"' "$TEST/launcher.sh"
 grep -Fq 'REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"' "$TEST/launcher.sh"
@@ -88,6 +94,7 @@ if grep -En \
     "$TEST/launcher.sh" \
     "$TEST/worker.sh" \
     "$TEST/history.sh" \
+    "$TEST/preconditions.sh" \
     "$TEST/settings.php" \
     "$TEST/validate-power-settings.php"
 then
@@ -105,8 +112,9 @@ grep -Fq "string \$mountpoint = '/'" \
 grep -Fxq "require_once __DIR__ . '/settings.php';" \
     "$TEST/validate-power-settings.php"
 
-grep -Fq '"$SCRIPT_DIR/validate-power-settings.php"' \
-    "$TEST/launcher.sh"
+grep -Fq '"$RSM_PRECONDITIONS_DIR/validate-power-settings.php"' \
+    "$TEST/preconditions.sh"
+grep -Fq 'rsm_check_power || exit' "$TEST/launcher.sh"
 
 php -d auto_prepend_file= -l "$TEST/settings.php"
 php -d auto_prepend_file= -l "$TEST/validate-power-settings.php"

@@ -1,6 +1,6 @@
 # Remote Server Manager for Unraid
 
-![Version](https://img.shields.io/badge/version-0.6.1--dev-blue)
+![Version](https://img.shields.io/badge/version-0.7.2--dev-blue)
 ![Status](https://img.shields.io/badge/status-development-orange)
 ![Platform](https://img.shields.io/badge/platform-Unraid-orange)
 ![Tests](https://img.shields.io/badge/regression%20suites-21%20passed-brightgreen)
@@ -110,9 +110,68 @@ on Unraid 7.4.1.
 ## Installation
 
 This project is currently under active development.
+Community Applications distribution is not yet available.
 
-Public installation packages and Community Applications
-distribution are not yet available.
+### Building a release
+
+    packaging/build.sh
+
+This creates `dist/remote.server.manager.plg` and the
+matching `.txz` package. Attach both files to a GitHub
+release tagged `v<version>` (for example `v0.7.2-dev`).
+
+### Installing on Unraid
+
+In *Plugins > Install Plugin*, enter:
+
+    https://github.com/krasty633/unraid-remote-server-manager-plg/releases/latest/download/remote.server.manager.plg
+
+Unraid downloads the package, checks its SHA256 and
+installs it. *Check for Updates* uses the same URL.
+GitHub's `latest` link skips pre-releases, so publish
+releases as regular releases. Downloads only work while
+the repository (or at least its releases) is public.
+
+Offline installation still works: copy the `.txz` to
+`/boot/config/plugins/remote.server.manager/` and install
+the `.plg` from the flash drive. The package is only
+downloaded when it is not already cached there.
+
+Updates and removal wait for running operations. They
+suspend power management while the package is replaced
+and restore it from the persistent setting afterwards.
+
+### KVM credentials
+
+Create
+`/boot/config/plugins/remote.server.manager/secrets/credentials.conf`:
+
+    KVM_URL=https://kvm.example.lan
+    KVM_USER=admin
+    KVM_PASSWORD="your password"
+
+The file is read as plain `KEY=VALUE` data and is never
+executed. Quotes around a value are removed and the rest is
+taken literally (no `$` expansion or `\` escapes).
+
+The plugin logs in once and reuses the KVM session for up
+to one hour. The session token is kept in RAM only
+(`/run/remote-server-manager`, readable by root).
+
+The flash drive cannot protect files with permissions.
+Do not export the `flash` share over SMB, or set it to
+private, so that the password cannot be read over the
+network.
+
+### Unresolved power operations
+
+If a start cannot be confirmed (for example the server
+does not answer pings within the boot timeout), the
+plugin keeps a pending marker and blocks further power
+operations, KVM switching and configuration changes.
+Check the server, then use *Mark as resolved* next to
+*Pending Operation*. No power command is sent; the
+marker is kept as `state/server-start.resolved.json`.
 
 ## Validation
 
@@ -144,11 +203,11 @@ The v0.6.1-dev release has been validated through:
 - Hardware integration is currently limited to GL.iNet KVM.
 - External KVM operations cannot be fully coordinated
   by the plugin.
-- Public installation and update distribution are pending.
+- Community Applications distribution is pending.
 
 ## Project Status
 
-Current development release: **v0.6.1-dev**
+Current development release: **v0.7.2-dev**
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 

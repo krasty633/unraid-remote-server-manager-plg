@@ -11,13 +11,19 @@ trap 'rm -rf -- "$TEST"' EXIT
 
 export TEST
 
+# Short lock waits keep "operation running" cases fast. The mock
+# worker finishes within seconds, so the production wait of 3 s would
+# turn a rejection into a successful queued start.
+export RSM_LOCK_WAIT=0.2
+export RSM_KVM_LOCK_WAIT=0.2
+
 mkdir -p "$TEST/runtime" "$TEST/state"
 
 RUNTIME="$TEST/runtime"
 STATE="$RUNTIME/operation.json"
 HISTORY="$RUNTIME/last-power.json"
 
-for SCRIPT in launcher worker history; do
+for SCRIPT in launcher worker history preconditions; do
     sed \
         -e "s|/run/remote-server-manager|$RUNTIME|g" \
         -e "s|/boot/config/plugins/remote.server.manager/state|$TEST/state|g" \
@@ -108,7 +114,7 @@ MOCK
 
 echo "=== Isolation Validation ==="
 
-grep -Fxq "STATE_DIR=\"$TEST/state\"" "$TEST/launcher.sh"
+grep -Fxq "RSM_STATE_DIR=\"$TEST/state\"" "$TEST/preconditions.sh"
 
 grep -Fxq "RUNTIME=\"$RUNTIME\"" "$TEST/launcher.sh"
 grep -Fxq "RUNTIME=\"$RUNTIME\"" "$TEST/worker.sh"
@@ -118,6 +124,7 @@ if grep -En \
     "$TEST/launcher.sh" \
     "$TEST/worker.sh" \
     "$TEST/history.sh" \
+    "$TEST/preconditions.sh" \
     "$TEST/include/servers.php" \
     "$TEST/include/settings.php" \
     "$TEST/validate-power-settings.php"
@@ -139,11 +146,12 @@ grep -Fq "string \$mountpoint = '/'" \
 grep -Fxq "require_once __DIR__ . '/include/settings.php';" \
     "$TEST/validate-power-settings.php"
 
-grep -Fq '"$SCRIPT_DIR/validate-power-settings.php"' \
-    "$TEST/launcher.sh"
+grep -Fq '"$RSM_PRECONDITIONS_DIR/validate-power-settings.php"' \
+    "$TEST/preconditions.sh"
+grep -Fq 'rsm_check_power || exit' "$TEST/launcher.sh"
 
-grep -Fq 'mountpoint -q / ||' \
-    "$TEST/launcher.sh"
+grep -Fq 'mountpoint -q /; then' \
+    "$TEST/preconditions.sh"
 
 php -d auto_prepend_file= -l \
     "$TEST/include/settings.php"
@@ -489,5 +497,23 @@ cmp "$RUNTIME/operation.log" "$TEST/settings-log-before.txt"
 
 echo "PASS 32 - Rejected jobs preserve runtime and history"
 
+# A status request holds the worker lock briefly (shared). A start
+# that arrives at that moment must wait instead of failing.
+(
+    exec 7>"$RUNTIME/worker.lock"
+    flock -s 7
+    sleep 1
+) &
+HOLDER=$!
+sleep 0.2
+
+JOB_ID=$(RSM_LOCK_WAIT=3 launch server_start test-server "$REVISION")
+wait "$HOLDER"
+
+[[ "$JOB_ID" =~ ^[a-f0-9-]{36}$ ]]
+wait_for_completion
+
+echo "PASS 33 - Start waits for a status request instead of failing"
+
 echo
-echo "SUCCESS - All 32 asynchronous start job tests passed"
+echo "SUCCESS - All 33 asynchronous start job tests passed"

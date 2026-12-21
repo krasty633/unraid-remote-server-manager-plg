@@ -235,8 +235,15 @@ function saveRegistryConfiguration(
     ];
 }
 
-function withRegistryLocks(callable $callback): array
-{
+/**
+ * Run a callback while holding the worker and KVM management locks,
+ * so that no power or KVM operation runs at the same time.
+ * With $allowPending false, an unresolved power operation blocks.
+ */
+function withRegistryLocks(
+    callable $callback,
+    bool $allowPending = false
+): array {
     ensureRuntime();
 
     $worker = fopen(RSM_RUNTIME . '/worker.lock', 'c');
@@ -246,7 +253,7 @@ function withRegistryLocks(callable $callback): array
     }
 
     try {
-        if (!flock($worker, LOCK_EX | LOCK_NB)) {
+        if (!acquireLock($worker, lockWait('RSM_LOCK_WAIT', 3))) {
             throw new RegistryBlocked('Operation in progress');
         }
 
@@ -257,11 +264,11 @@ function withRegistryLocks(callable $callback): array
         }
 
         try {
-            if (!flock($management, LOCK_EX | LOCK_NB)) {
+            if (!acquireLock($management, lockWait('RSM_KVM_LOCK_WAIT', 15))) {
                 throw new RegistryBlocked('KVM operation in progress');
             }
 
-            if (hasPendingPowerOperation()) {
+            if (!$allowPending && hasPendingPowerOperation()) {
                 throw new RegistryBlocked(
                     'Unresolved power operation or storage unavailable'
                 );
