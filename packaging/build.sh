@@ -44,8 +44,9 @@ echo
 echo "=== Stage Plugin Files ==="
 
 git -C "$REPO/source" ls-files -z -- "$PLUGIN_PATH" |
-    rsync -a --from0 --files-from=- \
-        "$REPO/source/" "$STAGE/"
+    while IFS= read -r -d '' FILE; do
+        install -D -m 644 -- "$REPO/source/$FILE" "$STAGE/$FILE"
+    done
 
 sed -i "s/@VERSION@/$PLUGIN_VERSION/g" \
     "$STAGE/$PLUGIN_PATH/RemoteServerManager.page"
@@ -98,7 +99,11 @@ echo "PASS - Package contains plugin source only"
 echo
 echo "=== Normalize Permissions ==="
 
-chown -R root:root "$STAGE"
+# Ownership: makepkg (run as root) keeps it; the tar fallback below
+# sets root ownership in the archive itself.
+if [[ "$(id -u)" == 0 ]]; then
+    chown -R root:root "$STAGE"
+fi
 
 find "$STAGE" -type d -exec chmod 755 {} +
 find "$STAGE" -type f -exec chmod 644 {} +
@@ -124,10 +129,25 @@ DESC
 echo
 echo "=== Create Package ==="
 
-(
-    cd "$STAGE"
-    makepkg -l n -c n "$DIST/$PACKAGE"
-)
+# Slackware's makepkg is used when available (Unraid, Slackware).
+# Elsewhere, e.g. in GitHub Actions, the same archive is created
+# directly: a root-owned tar of the staging tree, compressed with xz.
+if command -v makepkg >/dev/null 2>&1; then
+    (
+        cd "$STAGE"
+        makepkg -l n -c n "$DIST/$PACKAGE"
+    )
+else
+    echo "makepkg not found - creating package with tar and xz"
+
+    rm -f -- "$DIST/$PACKAGE"
+
+    tar -C "$STAGE" \
+        --owner=0 --group=0 --numeric-owner \
+        --sort=name \
+        -cf - . |
+        xz -9 -c > "$DIST/$PACKAGE"
+fi
 
 echo
 echo "=== Package Integrity ==="

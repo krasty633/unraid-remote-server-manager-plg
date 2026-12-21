@@ -1,0 +1,92 @@
+name: Release
+
+# Publishes a GitHub release when VERSION changes on main.
+# The tag is v<VERSION>; the release carries the .txz package and the
+# .plg descriptor whose download URL and SHA256 point at that package.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - VERSION
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version
+        id: version
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]]
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag v$VERSION already exists - nothing to release."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Without makepkg, build.sh creates a root-owned tar.xz itself.
+      - name: Build package
+        if: steps.version.outputs.exists == 'false'
+        run: bash packaging/build.sh
+
+      - name: Verify package and descriptor
+        if: steps.version.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          PACKAGE="remote.server.manager-${VERSION//-/_}-noarch-1.txz"
+          PLG="dist/remote.server.manager.plg"
+
+          test -f "dist/$PACKAGE"
+          test -f "$PLG"
+
+          SHA=$(sha256sum "dist/$PACKAGE" | cut -d' ' -f1)
+          grep -Fq "<SHA256>$SHA</SHA256>" "$PLG"
+          grep -Fq "releases/download/v&version;/&package;" "$PLG"
+          grep -Fq "<!ENTITY version    \"$VERSION\">" "$PLG"
+          grep -Fq "<!ENTITY package    \"$PACKAGE\">" "$PLG"
+
+          tar -xJOf "dist/$PACKAGE" \
+            ./usr/local/emhttp/plugins/remote.server.manager/RemoteServerManager.page |
+            grep -Fq "Version $VERSION"
+
+      - name: Create release
+        if: steps.version.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          PACKAGE="remote.server.manager-${VERSION//-/_}-noarch-1.txz"
+
+          bash packaging/release-notes.sh "$VERSION" > release-notes.md
+
+          gh release create "$TAG" \
+            "dist/$PACKAGE" \
+            dist/remote.server.manager.plg \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes-file release-notes.md \
+            --latest

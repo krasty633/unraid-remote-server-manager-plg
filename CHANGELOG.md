@@ -5,7 +5,15 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [Unreleased] - 0.8.0-dev
+## [Unreleased]
+
+### Added
+
+- Release workflow: a new version in `VERSION` on `main`
+  publishes tag, GitHub release, package and descriptor.
+- `build.sh` works without Slackware's `makepkg` and `rsync`.
+
+## [0.8.0-dev] - 2026-12-21
 
 ### Added
 
