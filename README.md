@@ -1,6 +1,6 @@
 # Remote Server Manager for Unraid
 
-![Version](https://img.shields.io/badge/version-0.7.0--dev-blue)
+![Version](https://img.shields.io/badge/version-0.7.1--dev-blue)
 ![Status](https://img.shields.io/badge/status-development-orange)
 ![Platform](https://img.shields.io/badge/platform-Unraid-orange)
 ![Tests](https://img.shields.io/badge/regression%20suites-21%20passed-brightgreen)
@@ -118,7 +118,7 @@ Community Applications distribution is not yet available.
 
 This creates `dist/remote.server.manager.plg` and the
 matching `.txz` package. Attach both files to a GitHub
-release tagged `v<version>` (for example `v0.7.0-dev`).
+release tagged `v<version>` (for example `v0.7.1-dev`).
 
 ### Installing on Unraid
 
@@ -153,6 +153,10 @@ Create
 The file is read as plain `KEY=VALUE` data and is never
 executed. Quotes around a value are removed and the rest is
 taken literally (no `$` expansion or `\` escapes).
+
+The plugin logs in once and reuses the KVM session for up
+to one hour. The session token is kept in RAM only
+(`/run/remote-server-manager`, readable by root).
 
 The flash drive cannot protect files with permissions.
 Do not export the `flash` share over SMB, or set it to
@@ -203,7 +207,7 @@ The v0.6.1-dev release has been validated through:
 
 ## Project Status
 
-Current development release: **v0.7.0-dev**
+Current development release: **v0.7.1-dev**
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 

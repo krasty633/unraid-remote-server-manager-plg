@@ -15,6 +15,8 @@ trap 'rm -rf -- "$TEST"' EXIT
 mkdir -p "$MOCK"
 
 export MOCK_STATE="$STATE"
+export MOCK_CALLS="$TEST/calls.log"
+export KVM_SESSION_DIR="$TEST/session"
 
 cat > "$STATE" <<'JSON'
 {
@@ -58,6 +60,15 @@ while (($#)); do
             ;;
     esac
 done
+
+echo "${URL##*/api/}" >> "$MOCK_CALLS"
+
+if [[ -n "${MOCK_REJECT_ONCE:-}" && -e "$MOCK_REJECT_ONCE" &&
+      "$URL" == */api/switch ]]; then
+    rm -f -- "$MOCK_REJECT_ONCE"
+    echo "curl: (22) The requested URL returned error: 401" >&2
+    exit 22
+fi
 
 case "$URL" in
     */api/auth/login)
@@ -131,6 +142,9 @@ kvm_login
 [[ "$(stat -c '%a' "$KVM_AUTH_FILE")" == 600 ]]
 
 grep -q 'auth_token=mock-token' "$KVM_AUTH_FILE"
+[[ "$(dirname "$KVM_AUTH_FILE")" == "$KVM_SESSION_DIR" ]]
+[[ "$KVM_SESSION_REUSED" == 0 ]]
+[[ -z "${KVM_PASSWORD+x}" ]]
 
 echo "PASS - Authentication"
 echo "PASS - Auth file permissions 600"
@@ -221,17 +235,78 @@ fi
 echo "PASS - Unknown port rejected"
 
 echo
-echo "=== Test 9 - Logout and Cleanup ==="
+echo "=== Test 9 - Session Caching ==="
+
+logins() {
+    grep -c '^auth/login$' "$MOCK_CALLS" || true
+}
 
 AUTH_FILE="$KVM_AUTH_FILE"
 
 kvm_logout
 
-[[ ! -e "$AUTH_FILE" ]]
+[[ -s "$AUTH_FILE" ]]
 [[ -z "$KVM_AUTH_FILE" ]]
 
-echo "PASS - Session closed"
-echo "PASS - Authentication file removed"
+echo "PASS - Release keeps cached session"
+
+: > "$MOCK_CALLS"
+KVM_PASSWORD="mock-password"
+kvm_login
+
+[[ "$KVM_AUTH_FILE" == "$AUTH_FILE" ]]
+[[ "$KVM_SESSION_REUSED" == 1 ]]
+[[ "$(logins)" == 0 ]]
+[[ -z "${KVM_PASSWORD+x}" ]]
+kvm_get_active_port >/dev/null
+kvm_logout
+
+echo "PASS - Cached session reused without login"
+
+: > "$MOCK_CALLS"
+touch "$TEST/reject"
+KVM_PASSWORD="mock-password"
+MOCK_REJECT_ONCE="$TEST/reject" kvm_login
+
+[[ "$KVM_SESSION_REUSED" == 0 ]]
+[[ "$(logins)" == 1 ]]
+kvm_logout
+
+echo "PASS - Rejected session replaced by new login"
+
+: > "$MOCK_CALLS"
+touch -d '2 hours ago' "$AUTH_FILE"
+KVM_PASSWORD="mock-password"
+kvm_login
+
+[[ "$KVM_SESSION_REUSED" == 0 ]]
+[[ "$(logins)" == 1 ]]
+[[ "$(grep -c '^switch$' "$MOCK_CALLS" || true)" == 0 ]]
+kvm_logout
+
+echo "PASS - Expired session not used"
+
+: > "$MOCK_CALLS"
+KVM_USER="other"
+KVM_PASSWORD="mock-password"
+kvm_login
+
+[[ "$KVM_AUTH_FILE" != "$AUTH_FILE" ]]
+[[ ! -e "$AUTH_FILE" ]]
+[[ "$(logins)" == 1 ]]
+[[ "$(find "$KVM_SESSION_DIR" -type f | wc -l)" == 1 ]]
+
+echo "PASS - Changed user gets new session, old one removed"
+
+AUTH_FILE="$KVM_AUTH_FILE"
+: > "$MOCK_CALLS"
+kvm_end_session
+
+[[ ! -e "$AUTH_FILE" ]]
+[[ -z "$KVM_AUTH_FILE" ]]
+grep -qx 'auth/logout' "$MOCK_CALLS"
+
+echo "PASS - Ended session logged out and removed"
 
 echo
 echo "=== Test 10 - Authentication Failure ==="
@@ -244,9 +319,10 @@ if MOCK_LOGIN_FAIL=1 kvm_login 2>/dev/null; then
 fi
 
 [[ -z "$KVM_AUTH_FILE" ]]
+[[ -z "$(find "$KVM_SESSION_DIR" -type f)" ]]
 
 echo "PASS - Failed authentication rejected"
-echo "PASS - No temporary authentication file retained"
+echo "PASS - No session file retained"
 
 echo
 echo "SUCCESS - All 10 provider tests passed"

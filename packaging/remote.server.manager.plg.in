@@ -27,6 +27,7 @@
 - Support updates through the Unraid plugin manager.
 - Download the package from GitHub releases when it is not cached.
 - Updates and removal suspend power management instead of failing.
+- Reuse KVM sessions for up to one hour instead of logging in on every status refresh.
 </CHANGES>
 
 <!-- Package: downloaded only when it is not cached on the flash drive. -->
@@ -212,6 +213,9 @@ rm -f -- "$MARKER" 2>/dev/null || true
 echo "=== Remove Package ==="
 
 removepkg "$PACKAGE"
+
+# Cached KVM sessions are only useful to the installed plugin.
+rm -f -- "$RUNTIME"/kvm-session.* "$RUNTIME"/.kvm-session.*
 
 echo
 echo "Remote Server Manager removed."

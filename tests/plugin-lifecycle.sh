@@ -5,8 +5,8 @@ umask 077
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="$REPO/source/usr/local/emhttp/plugins/remote.server.manager"
 TEMPLATE="$REPO/packaging/remote.server.manager.plg.in"
-VERSION="0.7.0-dev"
-PACKAGE="remote.server.manager-0.7.0_dev-noarch-1.txz"
+VERSION="0.7.1-dev"
+PACKAGE="remote.server.manager-0.7.1_dev-noarch-1.txz"
 
 TEST="$(mktemp -d /tmp/rsm-lifecycle.XXXXXX)"
 trap 'rm -rf -- "$TEST"' EXIT

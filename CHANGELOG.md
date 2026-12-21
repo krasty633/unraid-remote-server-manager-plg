@@ -5,7 +5,7 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [Unreleased] - 0.7.0-dev
+## [Unreleased] - 0.7.1-dev
 
 ### Security
 
@@ -21,6 +21,9 @@ The project is currently in its development phase.
 
 ### Changed
 
+- KVM sessions are cached in RAM and reused for up to one hour.
+  A cached session is checked with a read-only request first;
+  if the KVM rejects it, the plugin logs in again.
 - Updates no longer require removing the previous version.
 - Installation and removal suspend power management instead
   of failing, and are no longer blocked by a pending marker.

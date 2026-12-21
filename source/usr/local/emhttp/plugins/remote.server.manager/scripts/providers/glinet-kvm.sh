@@ -2,8 +2,17 @@
 
 # GL.iNet KVM Provider
 # The caller must hold the shared KVM management lock.
+#
+# Sessions are cached in RAM (tmpfs) and reused for up to
+# KVM_SESSION_MAX_AGE seconds, so status polling does not log in to
+# the KVM on every request. A cached session is validated with a
+# read-only request before use; if the KVM rejects it, a new login
+# follows. Power commands are never retried.
 
 KVM_AUTH_FILE=""
+KVM_SESSION_DIR="${KVM_SESSION_DIR:-/run/remote-server-manager}"
+KVM_SESSION_MAX_AGE="${KVM_SESSION_MAX_AGE:-3600}"
+KVM_SESSION_REUSED=0
 
 KVM_CURL=(
     curl
@@ -32,8 +41,33 @@ kvm_api() {
         "$@"
 }
 
+# Session file for the current KVM URL and user.
+kvm_session_file() {
+    local KEY
+
+    KEY=$(printf '%s\n%s\n' "$KVM_URL" "$KVM_USER" |
+        sha256sum) || return 1
+
+    printf '%s/kvm-session.%s\n' "$KVM_SESSION_DIR" "${KEY%% *}"
+}
+
+kvm_session_usable() {
+    local FILE="$1"
+    local AGE
+
+    [[ -f "$FILE" && ! -L "$FILE" && -s "$FILE" && -O "$FILE" ]] ||
+        return 1
+
+    AGE=$(( $(date +%s) - $(stat -c %Y -- "$FILE") ))
+
+    (( AGE >= 0 && AGE < KVM_SESSION_MAX_AGE ))
+}
+
 kvm_login() {
     local TOKEN
+    local SESSION
+    local TEMP
+    local OLD
 
     [[ -z "$KVM_AUTH_FILE" ]] || {
         kvm_error "Session already initialized"
@@ -52,8 +86,25 @@ kvm_login() {
         return 1
     }
 
-    KVM_AUTH_FILE=$(mktemp /var/tmp/rsm-kvm-auth.XXXXXX) ||
-        return 1
+    install -d -m 700 "$KVM_SESSION_DIR" || return 1
+
+    SESSION=$(kvm_session_file) || return 1
+    KVM_SESSION_REUSED=0
+
+    # Reuse a cached session after a read-only validation request.
+    if kvm_session_usable "$SESSION"; then
+        KVM_AUTH_FILE="$SESSION"
+
+        if kvm_get_switch_state >/dev/null 2>&1; then
+            KVM_SESSION_REUSED=1
+            unset KVM_PASSWORD
+            return 0
+        fi
+
+        KVM_AUTH_FILE=""
+    fi
+
+    rm -f -- "$SESSION"
 
     if ! TOKEN=$(
         printf '%s' "$KVM_PASSWORD" |
@@ -67,30 +118,41 @@ kvm_login() {
                 select(type == "string" and length > 0)
             '
     ); then
-        rm -f -- "$KVM_AUTH_FILE"
-        KVM_AUTH_FILE=""
         kvm_error "Authentication failed"
         return 1
     fi
 
+    TEMP=$(mktemp "$KVM_SESSION_DIR/.kvm-session.XXXXXX") ||
+        return 1
+
     if ! printf 'token: %s\nCookie: auth_token=%s\n' \
-        "$TOKEN" "$TOKEN" > "$KVM_AUTH_FILE"; then
-        rm -f -- "$KVM_AUTH_FILE"
-        KVM_AUTH_FILE=""
+            "$TOKEN" "$TOKEN" > "$TEMP" ||
+       ! chmod 600 "$TEMP" ||
+       ! mv -f -- "$TEMP" "$SESSION"; then
+        rm -f -- "$TEMP"
         return 1
     fi
 
-    chmod 600 "$KVM_AUTH_FILE" || {
-        rm -f -- "$KVM_AUTH_FILE"
-        KVM_AUTH_FILE=""
-        return 1
-    }
+    # Drop sessions cached for other URLs or users.
+    for OLD in "$KVM_SESSION_DIR"/kvm-session.*; do
+        [[ "$OLD" == "$SESSION" ]] || rm -f -- "$OLD"
+    done
+
+    KVM_AUTH_FILE="$SESSION"
 
     unset KVM_PASSWORD
     unset TOKEN
 }
 
+# Release the session for this process. The cached session stays
+# valid for the next request.
 kvm_logout() {
+    KVM_AUTH_FILE=""
+    return 0
+}
+
+# Log out at the KVM and remove the cached session.
+kvm_end_session() {
     local RC=0
 
     [[ -n "$KVM_AUTH_FILE" ]] || return 0
