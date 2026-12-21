@@ -74,7 +74,9 @@ flock -n 9 || exit 75
 [[ ! -e "$PENDING" && ! -L "$PENDING" ]] ||
     die "Unresolved power operation exists"
 
-source "$CONFIG"
+source "$SCRIPT_DIR/credentials.sh"
+load_kvm_credentials "$CONFIG" ||
+    die "KVM credentials invalid"
 source "$SCRIPT_DIR/providers/glinet-kvm.sh"
 
 PROFILE=$(

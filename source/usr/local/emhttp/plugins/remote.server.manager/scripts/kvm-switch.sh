@@ -50,7 +50,8 @@ if [[ -e "$PENDING" || -L "$PENDING" ]]; then
     exit 76
 fi
 
-source "$CONFIG"
+source "$SCRIPT_DIR/credentials.sh"
+load_kvm_credentials "$CONFIG" || exit 69
 source "$SCRIPT_DIR/providers/glinet-kvm.sh"
 
 cleanup() {

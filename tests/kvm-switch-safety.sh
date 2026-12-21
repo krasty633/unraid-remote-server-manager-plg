@@ -30,6 +30,9 @@ sed \
 cp "$SOURCE/scripts/validate-revision.php" \
     "$TEST/scripts/validate-revision.php"
 
+cp "$SOURCE/scripts/credentials.sh" \
+    "$TEST/scripts/credentials.sh"
+
 sed \
     "s|/boot/config/plugins/remote.server.manager/servers.json|$TEST/servers.json|g" \
     "$SOURCE/include/servers.php" \

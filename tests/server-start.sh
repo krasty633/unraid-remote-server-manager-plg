@@ -30,6 +30,7 @@ sed \
 mkdir -p "$TEST/include"
 
 cp "$SOURCE/validate-power-settings.php" "$TEST/scripts/"
+cp "$SOURCE/credentials.sh" "$TEST/scripts/"
 cp "$SOURCE/../include/settings.php" "$TEST/include/"
 
 sed -i \
