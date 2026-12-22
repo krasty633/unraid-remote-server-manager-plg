@@ -16,11 +16,16 @@ class RegistryBlocked extends RuntimeException {}
 function readRegistryConfiguration(
     string $path = RSM_SERVER_CONFIG
 ): array {
-    if (!is_file($path) || is_link($path) || !is_readable($path)) {
+    $missing = isServerRegistryMissing($path);
+
+    if (!$missing &&
+        (!is_file($path) || is_link($path) || !is_readable($path))) {
         throw new RuntimeException('Registry unavailable');
     }
 
-    $content = file_get_contents($path);
+    $content = $missing
+        ? RSM_EMPTY_REGISTRY
+        : file_get_contents($path);
 
     if ($content === false) {
         throw new RuntimeException('Unable to read registry');
@@ -37,6 +42,7 @@ function readRegistryConfiguration(
     $response = buildServerList($registry);
 
     return [
+        'missing' => $missing,
         'content' => $content,
         'revision' => hash('sha256', $content),
         'config' => [
@@ -220,10 +226,12 @@ function saveRegistryConfiguration(
         JSON_THROW_ON_ERROR
     ) . "\n";
 
-    writeRegistryFile(
-        $path . '.bak',
-        $current['content']
-    );
+    if (!$current['missing']) {
+        writeRegistryFile(
+            $path . '.bak',
+            $current['content']
+        );
+    }
 
     writeRegistryFile($path, $content);
 

@@ -25,6 +25,20 @@ KVM_CURL=(
     --max-time 10
 )
 
+# Run curl with the TLS policy: certificates must be trusted by the
+# system, or match the pinned public key. curl also checks the pin with
+# --insecure, which only skips the CA and host name checks.
+kvm_curl() {
+    local TLS=()
+
+    if [[ -n "${KVM_PINNED_KEY:-}" ]]; then
+        [[ "$KVM_PINNED_KEY" == sha256//* ]] || return 1
+        TLS=(--insecure --pinnedpubkey "$KVM_PINNED_KEY")
+    fi
+
+    "${KVM_CURL[@]}" "${TLS[@]}" "$@"
+}
+
 kvm_error() {
     printf 'ERROR - KVM: %s\n' "$*" >&2
 }
@@ -36,7 +50,7 @@ kvm_api() {
         return 1
     }
 
-    "${KVM_CURL[@]}" \
+    kvm_curl \
         --header "@$KVM_AUTH_FILE" \
         "$@"
 }
@@ -108,7 +122,7 @@ kvm_login() {
 
     if ! TOKEN=$(
         printf '%s' "$KVM_PASSWORD" |
-            "${KVM_CURL[@]}" \
+            kvm_curl \
                 --form-string "user=$KVM_USER" \
                 --form 'passwd=<-' \
                 "$KVM_URL/api/auth/login" |

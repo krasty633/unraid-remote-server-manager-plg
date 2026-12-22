@@ -1,11 +1,11 @@
-#rsm-config-panel {
+.rsm-config-box {
     border: 1px solid rgba(128, 128, 128, 0.35);
     border-radius: 6px;
     padding: 20px;
     margin-bottom: 20px;
 }
 
-#rsm-config-panel[hidden] {
+.rsm-config-box[hidden] {
     display: none !important;
 }
 
@@ -21,7 +21,9 @@
     margin: 0;
 }
 
-#rsm-config-status {
+#rsm-config-status,
+#rsm-kvm-settings-status,
+#rsm-kvm-certificate {
     font-size: 12px;
     overflow-wrap: anywhere;
 }

@@ -11,6 +11,11 @@
 #   KVM_URL=https://kvm.example.lan
 #   KVM_USER=admin
 #   KVM_PASSWORD="secret value"
+#   KVM_PINNED_KEY=sha256//...   (optional)
+#
+# KVM_PINNED_KEY is the SHA256 hash of the KVM's public key. When it is
+# set, exactly this key is accepted instead of a certificate that is
+# trusted by the system.
 #
 # Values may be wrapped in single or double quotes. Quotes are removed,
 # everything between them is taken literally (no variable expansion or
@@ -26,6 +31,7 @@ load_kvm_credentials() {
     KVM_URL=""
     KVM_USER=""
     KVM_PASSWORD=""
+    KVM_PINNED_KEY=""
 
     [[ -f "$FILE" && -r "$FILE" && ! -L "$FILE" ]] || {
         printf 'ERROR - KVM credentials unavailable\n' >&2
@@ -56,6 +62,7 @@ load_kvm_credentials() {
             KVM_URL) KVM_URL="$VALUE" ;;
             KVM_USER) KVM_USER="$VALUE" ;;
             KVM_PASSWORD) KVM_PASSWORD="$VALUE" ;;
+            KVM_PINNED_KEY) KVM_PINNED_KEY="$VALUE" ;;
             *)
                 printf 'WARNING - Ignoring unknown credentials key on line %d\n' \
                     "$NUMBER" >&2
@@ -64,4 +71,10 @@ load_kvm_credentials() {
     done < "$FILE"
 
     KVM_URL="${KVM_URL%/}"
+
+    [[ -z "$KVM_PINNED_KEY" ||
+       "$KVM_PINNED_KEY" =~ ^sha256//[A-Za-z0-9+/]{43}=$ ]] || {
+        printf 'ERROR - Invalid KVM_PINNED_KEY\n' >&2
+        return 1
+    }
 }

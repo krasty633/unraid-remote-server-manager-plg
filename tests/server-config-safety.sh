@@ -198,6 +198,38 @@ SAVE=$(jq -nc \
 ORIGINAL=$(sha256sum "$TEST/servers.json")
 
 echo
+echo "=== First Setup Without Registry ==="
+
+mv -- "$TEST/servers.json" "$TEST/servers.first"
+
+RESPONSE=$(request '{"action":"server_list"}')
+check "Missing registry listed as empty" "$RESPONSE" 200
+jq -e '.response.count == 0' <<< "$RESPONSE" >/dev/null
+
+RESPONSE=$(request "$GET")
+check "Missing registry readable" "$RESPONSE" 200
+jq -e '.response.config.servers == []' <<< "$RESPONSE" >/dev/null
+[[ ! -e "$TEST/servers.json" ]]
+
+FIRST=$(jq -c \
+    --arg revision "$(jq -r '.response.revision' <<< "$RESPONSE")" \
+    '.revision = $revision' <<< "$SAVE")
+
+check "First configuration saved" "$(request "$FIRST")" 200
+jq -e '.servers[0].id == "test-server"' "$TEST/servers.json" >/dev/null
+[[ ! -e "$TEST/servers.json.bak" ]]
+
+check "Second first-time save rejected as conflict" \
+    "$(request "$FIRST")" 409
+
+rm -- "$TEST/servers.json"
+ln -s "$TEST/missing" "$TEST/servers.json"
+check "Dangling registry link is not a first setup" "$(request "$GET")" 503
+rm -- "$TEST/servers.json"
+
+mv -- "$TEST/servers.first" "$TEST/servers.json"
+
+echo
 echo "=== HTTP Request Validation ==="
 
 check "GET configuration request rejected" \

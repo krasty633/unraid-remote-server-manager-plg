@@ -101,8 +101,8 @@ check "Unknown action rejected" 400 \
 mv "$CONFIG" "$CONFIG.bak"
 
 request POST server_list
-check "Missing configuration rejected" 503 \
-    '.ok == false'
+check "Missing configuration listed as empty" 200 \
+    '.ok == true and .count == 0'
 
 printf '{invalid json' > "$CONFIG"
 

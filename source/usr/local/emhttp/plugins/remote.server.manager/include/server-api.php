@@ -42,7 +42,7 @@ function buildServerList(array $registry): array
 function serverList(): never
 {
     try {
-        $snapshot = loadServerRegistrySnapshot();
+        $snapshot = loadServerRegistrySnapshot(allowMissing: true);
 
         $response = buildServerList($snapshot['registry']);
         $response['revision'] = $snapshot['revision'];

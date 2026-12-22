@@ -57,3 +57,4 @@ jobs:
           node tests/power-state-ui.js
           node tests/dialogs.js
           node tests/power-history.js
+          node tests/kvm-settings.js
