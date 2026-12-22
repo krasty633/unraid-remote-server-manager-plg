@@ -187,6 +187,12 @@ done
 
 [[ ! -e "$TEST/package-failure" ]] || exit 42
 
+# Unraid's upgradepkg skips a package it takes for older, without error.
+if [[ -e "$TEST/package-skipped" ]]; then
+    echo "Skipping package (newer version already installed)"
+    exit 0
+fi
+
 PLUGIN="$TEST/plugins/remote.server.manager"
 
 mkdir -p "$PLUGIN/scripts" "$PLUGIN/include"
@@ -262,6 +268,7 @@ reset_case() {
         "$TEST/cache-unavailable" \
         "$TEST/boot-unavailable" \
         "$TEST/package-failure" \
+        "$TEST/package-skipped" \
         "$TEST/missing-readme" \
         "$TEST/create-safety-symlink" \
         "$TEST/missing-validator" \
@@ -429,6 +436,38 @@ run_case "Install: Outdated cached package" install 0 1
 check_state "Install: Outdated cached package removed" test ! -e "$OLD_PACKAGE"
 check_state "Install: Current package kept" \
     test -f "$TEST/boot/config/plugins/remote.server.manager/$PACKAGE"
+
+previous_version() {
+    reset_case
+    mkdir -p "$TEST/plugins/remote.server.manager/scripts"
+    echo "Version 2026.01.01" > \
+        "$TEST/plugins/remote.server.manager/RemoteServerManager.page"
+    echo "**Remote Server Manager**" > \
+        "$TEST/plugins/remote.server.manager/README.md"
+    touch "$TEST/plugins/remote.server.manager/scripts/"{launcher,worker}.sh
+    chmod 755 "$TEST/plugins/remote.server.manager/scripts/"*.sh
+    touch "$OLD_PACKAGE"
+}
+
+previous_version
+touch "$TEST/package-skipped" "$TEST/runtime/power-enabled"
+run_case "Install: Skipped package reported" install 1 1 "was not installed"
+check_state "Install: Power management kept after a skipped package" \
+    test -f "$TEST/runtime/power-enabled"
+check_state "Install: Previous package kept after a skipped package" \
+    test -f "$OLD_PACKAGE"
+
+previous_version
+touch "$TEST/package-skipped"
+run_case "Install: Skipped package, power management off" install 1 1
+check_state "Install: Power management stays off" \
+    test ! -e "$TEST/runtime/power-enabled"
+
+previous_version
+touch "$TEST/missing-validator" "$TEST/runtime/power-enabled"
+run_case "Install: Broken new version" install 1 1
+check_state "Install: Power management off with a broken version" \
+    test ! -e "$TEST/runtime/power-enabled"
 
 echo
 echo "=== Installation Specific Tests ==="

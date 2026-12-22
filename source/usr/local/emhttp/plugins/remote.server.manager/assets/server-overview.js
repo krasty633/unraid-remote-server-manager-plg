@@ -47,6 +47,8 @@
             field('Power State', 'Unknown').addClass('rsm-kvm-power'),
             field('Power Management',
                 server.power_management ? 'Enabled' : 'Disabled'),
+            field('Remote Shutdown',
+                server.remote_shutdown.enabled ? 'Enabled' : 'Disabled'),
             field('Configuration',
                 server.enabled ? 'Enabled' : 'Disabled')
         );
@@ -67,6 +69,19 @@
                     server.local_host === false
                 ))
                 .text('Start'),
+
+            $('<button>')
+                .attr('type', 'button')
+                .prop('disabled', true)
+                .addClass('rsm-shutdown-button')
+                .attr('data-server-id', server.id)
+                .attr('data-server-name', server.name)
+                .attr('data-eligible', String(
+                    server.enabled === true &&
+                    server.remote_shutdown.enabled === true &&
+                    server.local_host === false
+                ))
+                .text('Shut Down'),
 
             $('<button>')
                 .attr('type', 'button')

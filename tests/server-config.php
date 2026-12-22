@@ -55,6 +55,10 @@ $config = [
             'enabled' => true,
             'local_host' => false,
             'power_management' => true,
+            'remote_shutdown' => [
+                'enabled' => false,
+                'ssh_port' => 22
+            ],
             'kvm' => [
                 'provider' => 'glinet-kvm',
                 'port' => 0,
@@ -123,6 +127,12 @@ try {
             $c['servers'][0]['management_ip'] = '192.0.2.100';
             return $c;
         },
+        'Local IP remote shutdown rejected' => function ($c) {
+            $c['servers'][0]['management_ip'] = '192.0.2.100';
+            $c['servers'][0]['power_management'] = false;
+            $c['servers'][0]['remote_shutdown']['enabled'] = true;
+            return $c;
+        },
         'Local Host power management rejected' => function ($c) {
             $c['servers'][1]['power_management'] = true;
             return $c;
@@ -160,6 +170,16 @@ try {
         $config,
         JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR
     ) . "\n";
+
+    // Saved before remote shutdown existed: off, default SSH port.
+    $legacy = $config;
+    unset($legacy['servers'][0]['remote_shutdown']);
+    writeRegistryFile($path, json_encode($legacy, JSON_THROW_ON_ERROR));
+
+    check(
+        readRegistryConfiguration($path)['config'] === $config,
+        'Older configuration read with remote shutdown off'
+    );
 
     writeRegistryFile($path, $original);
 

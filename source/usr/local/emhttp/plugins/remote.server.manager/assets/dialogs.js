@@ -45,6 +45,50 @@
             });
         },
 
+        // Asks for a typed answer. Only a lowercase "y" confirms;
+        // "N", an empty answer and Cancel do nothing.
+        confirmTyped: function (message, onConfirm, title) {
+            const refused =
+                'Nothing was sent. Only a lowercase y confirms.';
+
+            if (!hasSwal()) {
+                const answer = window.prompt(message, '');
+
+                if (answer === 'y') {
+                    onConfirm();
+                } else if (answer && answer !== 'N') {
+                    window.alert(refused);
+                }
+
+                return;
+            }
+
+            window.swal({
+                title: title || 'Please confirm',
+                text: toHtml(message),
+                html: true,
+                type: 'input',
+                inputPlaceholder: 'y / N',
+                showCancelButton: true,
+                confirmButtonText: 'Ok',
+                cancelButtonText: 'Cancel',
+                closeOnConfirm: false
+            }, function (answer) {
+                if (answer === false) {
+                    return;
+                }
+
+                if (answer === 'y') {
+                    window.swal.close();
+                    onConfirm();
+                } else if (answer === 'N' || answer === '') {
+                    window.swal.close();
+                } else {
+                    window.rsmDialog.alert(refused);
+                }
+            });
+        },
+
         alert: function (message, title) {
             if (!hasSwal()) {
                 window.alert(message);

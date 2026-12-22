@@ -10,6 +10,10 @@
       "enabled": true,
       "local_host": true,
       "power_management": false,
+      "remote_shutdown": {
+        "enabled": false,
+        "ssh_port": 22
+      },
       "kvm": {
         "provider": "glinet-kvm",
         "port": 0,
@@ -30,6 +34,10 @@
       "enabled": true,
       "local_host": false,
       "power_management": false,
+      "remote_shutdown": {
+        "enabled": false,
+        "ssh_port": 22
+      },
       "kvm": {
         "provider": "glinet-kvm",
         "port": 1,
@@ -50,6 +58,10 @@
       "enabled": true,
       "local_host": false,
       "power_management": true,
+      "remote_shutdown": {
+        "enabled": true,
+        "ssh_port": 22
+      },
       "kvm": {
         "provider": "glinet-kvm",
         "port": 2,

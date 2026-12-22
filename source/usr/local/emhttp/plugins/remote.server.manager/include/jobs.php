@@ -226,10 +226,19 @@ function startJob(): never
 
     $action = $_POST['operation'] ?? '';
 
-    if ($action !== 'server_start') {
+    if (!in_array($action, ['server_start', 'server_shutdown'], true)) {
         respond([
             'ok' => false,
             'error' => 'Invalid operation'
+        ], 400);
+    }
+
+    // The lowercase "y" typed by the user.
+    if ($action === 'server_shutdown' &&
+        ($_POST['confirmation'] ?? null) !== 'y') {
+        respond([
+            'ok' => false,
+            'error' => 'Shutdown not confirmed'
         ], 400);
     }
 

@@ -14,8 +14,11 @@ LOG="$RUNTIME/operation.log"
 STATE="$RUNTIME/operation.json"
 LOCK="$RUNTIME/worker.lock"
 
+SCRIPT_DIR="$(dirname -- "${BASH_SOURCE[0]}")"
+
 case "$ACTION" in
-    server_start) ;;
+    server_start) OPERATION="$SCRIPT_DIR/server-start.sh" ;;
+    server_shutdown) OPERATION="$SCRIPT_DIR/server-shutdown.sh" ;;
     *) exit 64 ;;
 esac
 
@@ -114,7 +117,7 @@ printf '[%s] Worker started: %s\n' \
 printf '[%s] Job ID: %s\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" "$JOB_ID" >> "$LOG"
 
-RSM_JOB_ID="$JOB_ID" /bin/bash "$(dirname -- "${BASH_SOURCE[0]}")/server-start.sh" \
+RSM_JOB_ID="$JOB_ID" /bin/bash "$OPERATION" \
     "$SERVER_ID" >> "$LOG" 2>&1
 
 printf '[%s] Worker completed successfully\n' \

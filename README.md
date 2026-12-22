@@ -23,6 +23,7 @@ target servers.
 - Configurable multi-server registry
 - Network reachability monitoring
 - Remote server power-on
+- Clean remote shutdown over SSH
 - KVM port switching
 - KVM connection form with connection test
 - GL.iNet KVM provider integration
@@ -30,8 +31,8 @@ target servers.
 - Persistent power management settings
 - Independent KVM and power management operations
 - Asynchronous operation execution
-- Persistent history of the last 50 server starts with logs
-- Syslog messages for server starts
+- Persistent history of the last 50 power operations with logs
+- Syslog messages for server starts and shutdowns
 - Concurrent operation protection
 - Configuration validation and revision checking
 - Native Unraid plugin packaging
@@ -85,6 +86,8 @@ validation and coordination mechanisms:
 - Persistent pending-operation protection
 - Single ATX power-on request per operation attempt
 - Protection against accidental local server power control
+- Typed confirmation, restricted SSH key and pinned host key
+  for shutdowns; no forced power-off
 
 KVM switching remains available independently of the
 global power management setting.
@@ -178,6 +181,40 @@ Do not export the `flash` share over SMB, or set it to
 private, so that the password cannot be read over the
 network.
 
+### Remote shutdown
+
+A shutdown runs `shutdown -h now` on the target over SSH. On
+Unraid this stops containers, virtual machines and all storage
+first. No KVM is involved. To set it up:
+
+1. Enable SSH on the target (Unraid: *Settings > Management
+   Access*).
+2. Under *Configure Servers*, enable *Remote Shutdown (SSH)* for
+   the server and check *SSH Port* and *Shutdown Timeout*.
+   *Power Management* must also be enabled under *Operation
+   Status*.
+3. Open *Shutdown Setup*, copy the command and run it once as
+   root on the target.
+4. Select *Test* and compare the host key with the last line
+   the command printed. The test shuts nothing down.
+
+*Shut Down* on the server card then asks for a typed `y`. Only a
+lowercase `y` confirms. If shares of the server are mounted on
+this host, the dialog lists them.
+
+The shutdown counts as completed when the server no longer
+answers pings. If it still does after the shutdown timeout, the
+operation fails with a warning. The command is not repeated and
+nothing is forced. Close open terminals on the target; Unraid
+waits for them.
+
+The key is stored in `secrets/shutdown_key` next to the KVM
+credentials. The entry in `authorized_keys` limits it to the
+connection test and the shutdown, so it cannot open a shell. On
+Unraid the entry is kept on the boot device
+(`/boot/config/ssh/root/authorized_keys`). To revoke access,
+delete the line ending in `remote-server-manager-shutdown`.
+
 ### Unresolved power operations
 
 If a start cannot be confirmed (for example the server
@@ -190,7 +227,8 @@ marker is kept as `state/server-start.resolved.json`.
 
 ### Power history
 
-Each server start is saved with result, duration and log in
+Each server start and shutdown is saved with result, duration
+and log in
 `/boot/config/plugins/remote.server.manager/history/`. The
 last 50 records are kept. The history is informational: if
 it cannot be written, the start still runs and a warning is
@@ -198,15 +236,16 @@ logged. If the Unraid host itself loses power during a
 start, that start is missing from the history; the pending
 marker described above still protects against a second one.
 
-The steps of a start are also sent to syslog:
+The steps are also sent to syslog:
 
     grep remote-server-manager /var/log/syslog
 
 ## Building a release
 
-Versions are zero-padded dates such as `2026.12.22`, with a
-letter for a second release on the same day (`2026.12.22a`),
-because Unraid compares plugin versions as text.
+Versions are zero-padded dates such as `2026.12.22`. For a
+second release on the same day use the next free date. Do not
+add a letter: `upgradepkg` on Unraid takes `2026.12.22a` for
+older than `2026.12.22` and skips the package.
 
 Releases are automatic: when `VERSION` changes on `main`,
 the *Release* workflow runs the tests, builds the package,
@@ -246,7 +285,8 @@ switching and reboot persistence.
 ## Current Limitations
 
 - Remote power-on is supported.
-- Graceful remote shutdown is not implemented.
+- Remote shutdown needs root access over SSH with an ed25519
+  host key on the target.
 - Hardware integration is currently limited to GL.iNet KVM.
 - External KVM operations cannot be fully coordinated
   by the plugin.

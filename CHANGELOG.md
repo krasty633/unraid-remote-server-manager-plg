@@ -5,6 +5,33 @@ documented in this file.
 
 The project is currently in its development phase.
 
+## [2026.12.24] - 2026-12-24
+
+### Added
+
+- Remote shutdown over SSH (`shutdown -h now`). It is off by
+  default, enabled per server under *Configure Servers*, and
+  never available for the Unraid host itself. Nothing is
+  forced: if the server is still running after the shutdown
+  timeout, a warning is shown.
+- *Shutdown Setup*: creates an SSH key that can only test the
+  connection and shut the server down, shows the command that
+  installs it with a copy button, and pins the host key of
+  the server.
+- A shutdown is confirmed by typing a lowercase `y`. The dialog
+  warns if this host has shares of the server mounted.
+- Server settings *Shutdown Timeout* and *SSH Port*.
+- Shutdowns appear in the power history (new *Action* column)
+  and in syslog.
+
+### Fixed
+
+- An update that fails without changing the installed version
+  no longer leaves power management disabled.
+
+Existing server configurations stay valid; remote shutdown is
+off for all of them.
+
 ## [2026.12.22] - 2026-12-22
 
 ### Added

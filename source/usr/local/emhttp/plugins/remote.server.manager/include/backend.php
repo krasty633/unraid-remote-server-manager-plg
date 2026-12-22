@@ -37,8 +37,18 @@ require_once __DIR__ . "/settings-api.php";
 require_once __DIR__ . "/pending-api.php";
 require_once __DIR__ . "/history-api.php";
 require_once __DIR__ . "/kvm-settings-api.php";
+require_once __DIR__ . "/shutdown-api.php";
 
 switch ($_POST["action"] ?? "") {
+    case "shutdown_precheck":
+        shutdownPrecheck();
+        break;
+    case "shutdown_setup_get":
+        shutdownSetupGet();
+        break;
+    case "shutdown_setup_test":
+        shutdownSetupTest();
+        break;
     case "kvm_settings_get":
         kvmSettingsGet();
         break;

@@ -6,7 +6,6 @@ umask 077
 RUNTIME="/run/remote-server-manager"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKER="$SCRIPT_DIR/worker.sh"
-PROFILE="$SCRIPT_DIR/start-profile.php"
 REVISION_VALIDATOR="$SCRIPT_DIR/validate-revision.php"
 ACTION="${1:-}"
 SERVER_ID="${2:-}"
@@ -15,7 +14,12 @@ REVISION="${3:-}"
 source "$SCRIPT_DIR/history.sh"
 source "$SCRIPT_DIR/preconditions.sh"
 
-[[ "$ACTION" == "server_start" ]] || exit 64
+case "$ACTION" in
+    server_start) PROFILE="$SCRIPT_DIR/start-profile.php" ;;
+    server_shutdown) PROFILE="$SCRIPT_DIR/shutdown-profile.php" ;;
+    *) exit 64 ;;
+esac
+
 [[ $# -eq 3 ]] || exit 64
 [[ "$REVISION" =~ ^[a-f0-9]{64}$ ]] || exit 64
 [[ "$SERVER_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 64

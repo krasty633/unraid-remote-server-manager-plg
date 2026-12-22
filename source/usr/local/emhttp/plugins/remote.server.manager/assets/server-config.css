@@ -23,6 +23,7 @@
 
 #rsm-config-status,
 #rsm-kvm-settings-status,
+#rsm-shutdown-setup-status,
 #rsm-kvm-certificate {
     font-size: 12px;
     overflow-wrap: anywhere;
@@ -135,6 +136,15 @@
 
 .rsm-config-actions button {
     margin: 0;
+}
+
+#rsm-shutdown-command {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    font-family: monospace;
+    font-size: 12px;
 }
 
 #rsm-overview-grid[hidden] {
