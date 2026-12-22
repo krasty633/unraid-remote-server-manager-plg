@@ -242,9 +242,10 @@ The steps are also sent to syslog:
 
 ## Building a release
 
-Versions are zero-padded dates such as `2026.12.22`, with a
-letter for a second release on the same day (`2026.12.22a`),
-because Unraid compares plugin versions as text.
+Versions are zero-padded dates such as `2026.12.22`. For a
+second release on the same day use the next free date. Do not
+add a letter: `upgradepkg` on Unraid takes `2026.12.22a` for
+older than `2026.12.22` and skips the package.
 
 Releases are automatic: when `VERSION` changes on `main`,
 the *Release* workflow runs the tests, builds the package,

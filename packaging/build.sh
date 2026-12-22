@@ -8,11 +8,12 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NAME="remote.server.manager"
 
 # The VERSION file is the only place the version is maintained. Unraid
-# compares plugin versions as text, so they are zero-padded dates; a
-# second release on the same day gets a letter (2026.12.22a).
+# compares plugin versions as text, so they are zero-padded dates.
+# No letter for a second release on the same day: upgradepkg takes
+# 2026.12.22a for older than 2026.12.22. Use the next free date.
 PLUGIN_VERSION="$(tr -d '[:space:]' < "$REPO/VERSION")"
 
-[[ "$PLUGIN_VERSION" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}[a-z]?$ ]] || {
+[[ "$PLUGIN_VERSION" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]] || {
     echo "ERROR - Invalid version in VERSION: $PLUGIN_VERSION"
     exit 1
 }

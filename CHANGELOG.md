@@ -5,7 +5,7 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [2026.12.22a] - 2026-12-22
+## [2026.12.23] - 2026-12-23
 
 ### Added
 
@@ -22,6 +22,11 @@ The project is currently in its development phase.
 - Server settings *Shutdown Timeout* and *SSH Port*.
 - Shutdowns appear in the power history (new *Action* column)
   and in syslog.
+
+### Fixed
+
+- An update that fails without changing the installed version
+  no longer leaves power management disabled.
 
 Existing server configurations stay valid; remote shutdown is
 off for all of them.

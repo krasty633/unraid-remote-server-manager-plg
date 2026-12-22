@@ -112,6 +112,34 @@ printf '%s  %s\n' "$CHECKSUM" "$PACKAGE" |
     sha256sum -c - ||
     fail "Package integrity validation failed"
 
+# Checksum over the installed files, to notice a skipped or partial
+# installation.
+installed_files() {
+    find "$PLUGIN" -type f -exec sha256sum {} + 2>/dev/null |
+        sort | sha256sum
+}
+
+WAS_ENABLED=0
+[[ ! -f "$MARKER" || -L "$MARKER" ]] || WAS_ENABLED=1
+FILES_BEFORE=$(installed_files) || FILES_BEFORE=""
+
+# If the update fails and the previous version is untouched, leave
+# power management as it was.
+restore_power() {
+    local RC=$?
+
+    if (( RC != 0 && WAS_ENABLED == 1 )) &&
+       [[ -f "$PLUGIN/RemoteServerManager.page" &&
+          -n "$FILES_BEFORE" &&
+          "$(installed_files)" == "$FILES_BEFORE" &&
+          ! -e "$MARKER" && ! -L "$MARKER" ]]; then
+        : > "$MARKER"
+        echo "Previous version unchanged. Power management restored."
+    fi
+}
+
+trap restore_power EXIT
+
 echo "=== Suspend Power Management ==="
 
 # Restored below from the persistent setting.
@@ -140,7 +168,7 @@ echo "=== Verify Installation ==="
 
 grep -Fq "Version @VERSION@" \
     "$PLUGIN/RemoteServerManager.page" ||
-    fail "Installed version mismatch"
+    fail "Version @VERSION@ was not installed, see the messages above"
 
 [[ ! -e "$MARKER" && ! -L "$MARKER" ]] ||
     fail "Power management unexpectedly enabled"
