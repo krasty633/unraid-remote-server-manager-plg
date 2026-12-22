@@ -77,6 +77,16 @@ Title="Remote Server Manager"
     background: #80808015;
 }
 
+.rsm-history-table th {
+    padding: 10px;
+    text-align: left;
+}
+
+.rsm-history-table td:first-child {
+    width: auto;
+    font-weight: normal;
+}
+
 .rsm-version {
     font-size: 12px;
     opacity: 0.65;
@@ -162,8 +172,33 @@ Title="Remote Server Manager"
     <div class="rsm-operation-log" id="rsm-power-log">No power operation recorded.</div>
 </div>
 
+<div class="rsm-operation-panel">
+    <h3>Power History</h3>
+
+    <table class="rsm-operation-table rsm-history-table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Server</th>
+                <th>Result</th>
+                <th>Duration</th>
+                <th>Log</th>
+            </tr>
+        </thead>
+        <tbody id="rsm-history-records"></tbody>
+    </table>
+
+    <p id="rsm-history-status" role="status">Loading...</p>
+
+    <div id="rsm-history-details" hidden>
+        <h3 id="rsm-history-title"></h3>
+        <div class="rsm-operation-log" id="rsm-history-log"></div>
+    </div>
+</div>
+
 <script src="/plugins/remote.server.manager/assets/dialogs.js?v=@VERSION@"></script>
 <script src="/plugins/remote.server.manager/assets/kvm-switch.js?v=@VERSION@"></script>
 <script src="/plugins/remote.server.manager/assets/server-overview.js?v=@VERSION@"></script>
+<script src="/plugins/remote.server.manager/assets/power-history.js?v=@VERSION@"></script>
 <script src="/plugins/remote.server.manager/assets/server-operations.js?v=@VERSION@"></script>
 <script src="/plugins/remote.server.manager/assets/server-config.js?v=@VERSION@"></script>

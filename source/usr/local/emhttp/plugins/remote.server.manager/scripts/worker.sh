@@ -8,6 +8,7 @@ ACTION="${1:-}"
 JOB_ID="${2:-}"
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/history.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/syslog.sh"
 
 LOG="$RUNTIME/operation.log"
 STATE="$RUNTIME/operation.json"
@@ -80,8 +81,19 @@ finish() {
 
     write_state "$RESULT" "$RC" "$(date +%s)"
 
+    if (( RC == 0 )); then
+        rsm_syslog info "$JOB_ID" "$SERVER_ID" worker_finished "$RC"
+    else
+        rsm_syslog err "$JOB_ID" "$SERVER_ID" worker_finished "$RC"
+    fi
+
     if ! archive_power_operation "$RUNTIME"; then
+        rsm_syslog warning "$JOB_ID" "$SERVER_ID" history_archive_failed
         printf "[%s] WARNING - Power history archival failed\n" \
+            "$(date "+%Y-%m-%d %H:%M:%S")" >> "$LOG"
+    elif ! persist_power_operation "$RUNTIME"; then
+        rsm_syslog warning "$JOB_ID" "$SERVER_ID" history_persist_failed
+        printf "[%s] WARNING - Power history not saved to flash drive\n" \
             "$(date "+%Y-%m-%d %H:%M:%S")" >> "$LOG"
     fi
 
@@ -94,13 +106,15 @@ trap 'exit 143' TERM
 
 write_state "running"
 
+rsm_syslog info "$JOB_ID" "$SERVER_ID" worker_started
+
 printf '[%s] Worker started: %s\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" "$ACTION" >> "$LOG"
 
 printf '[%s] Job ID: %s\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" "$JOB_ID" >> "$LOG"
 
-/bin/bash "$(dirname -- "${BASH_SOURCE[0]}")/server-start.sh" \
+RSM_JOB_ID="$JOB_ID" /bin/bash "$(dirname -- "${BASH_SOURCE[0]}")/server-start.sh" \
     "$SERVER_ID" >> "$LOG" 2>&1
 
 printf '[%s] Worker completed successfully\n' \

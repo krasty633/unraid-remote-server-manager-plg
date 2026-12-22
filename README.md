@@ -29,7 +29,8 @@ target servers.
 - Persistent power management settings
 - Independent KVM and power management operations
 - Asynchronous operation execution
-- Operation history and status reporting
+- Persistent history of the last 50 server starts with logs
+- Syslog messages for server starts
 - Concurrent operation protection
 - Configuration validation and revision checking
 - Native Unraid plugin packaging
@@ -182,6 +183,20 @@ operations, KVM switching and configuration changes.
 Check the server, then use *Mark as resolved* next to
 *Pending Operation*. No power command is sent; the
 marker is kept as `state/server-start.resolved.json`.
+
+### Power history
+
+Each server start is saved with result, duration and log in
+`/boot/config/plugins/remote.server.manager/history/`. The
+last 50 records are kept. The history is informational: if
+it cannot be written, the start still runs and a warning is
+logged. If the Unraid host itself loses power during a
+start, that start is missing from the history; the pending
+marker described above still protects against a second one.
+
+The steps of a start are also sent to syslog:
+
+    grep remote-server-manager /var/log/syslog
 
 ## Validation
 

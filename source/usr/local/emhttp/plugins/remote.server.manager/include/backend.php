@@ -35,8 +35,15 @@ require_once __DIR__ . "/kvm-switch-api.php";
 require_once __DIR__ . "/server-config-api.php";
 require_once __DIR__ . "/settings-api.php";
 require_once __DIR__ . "/pending-api.php";
+require_once __DIR__ . "/history-api.php";
 
 switch ($_POST["action"] ?? "") {
+    case "history_list":
+        historyList();
+        break;
+    case "history_log":
+        historyLog();
+        break;
     case "pending_resolve":
         pendingResolve();
         break;

@@ -326,6 +326,7 @@
             $('.rsm-start-button').prop('disabled', true);
 
             $('#rsm-overview-refresh').trigger('click');
+            window.rsmPowerHistory?.refresh();
         }
 
         updateButtons();

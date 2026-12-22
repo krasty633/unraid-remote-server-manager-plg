@@ -209,6 +209,12 @@ export PATH="$TEST/bin:$PATH"
 WORKER="$TEST/scripts/server-start.sh"
 PENDING="$TEST/persistent/state/server-start.pending"
 
+cat > "$TEST/scripts/syslog.sh" <<'MOCK'
+rsm_syslog() {
+    printf "%s|%s|%s|%s\n" "$1" "$2" "$3" "$4" >> "$TEST/syslog-events"
+}
+MOCK
+
 echo "=== Isolation Validation ==="
 
 grep -Fxq "PERSISTENT=\"$TEST/persistent\"" "$WORKER"
@@ -263,6 +269,7 @@ reset_mock() {
     echo "off" > "$TEST/power"
     echo "UNREACHABLE" > "$TEST/network"
     : > "$TEST/events"
+    : > "$TEST/syslog-events"
 
     unset MOCK_PROFILE_FAIL MOCK_SWITCH_FAIL
     unset MOCK_ATX_FAIL MOCK_PORT_FAIL
@@ -277,7 +284,8 @@ reset_mock() {
 }
 
 run_worker() {
-    bash "$WORKER" test-server > "$TEST/output" 2>&1
+    RSM_JOB_ID="c6111f4e-509a-40ad-8d4f-0d2ead4e71a6" \
+        bash "$WORKER" test-server > "$TEST/output" 2>&1
 }
 
 expect_failure() {
@@ -762,4 +770,77 @@ assert_clicks 1
 
 echo "PASS 41 - Server not ready: reservation released, next start works"
 
-echo "SUCCESS - All 41 server start worker tests passed"
+echo
+echo "=== Syslog Event Sequence Tests ==="
+
+assert_events() {
+    local ENTRY
+
+    for ENTRY in "$@"; do
+        printf '%s|c6111f4e-509a-40ad-8d4f-0d2ead4e71a6|test-server|%s\n' \
+            "${ENTRY%%:*}" "${ENTRY#*:}"
+    done | diff -u - "$TEST/syslog-events"
+}
+
+PRECHECK_EVENTS=(
+    info:kvm_authentication
+    info:kvm_authenticated
+    info:kvm_port_selection
+    info:kvm_port_verified
+    info:atx_precheck_passed
+)
+
+PREPARATION_EVENTS=(
+    "${PRECHECK_EVENTS[@]}"
+    info:pending_created
+    info:power_command_preparation
+)
+
+reset_mock
+run_worker
+
+assert_events \
+    "${PREPARATION_EVENTS[@]}" \
+    info:power_command_accepted \
+    info:boot_verification \
+    info:boot_verified \
+    info:pending_cleared
+
+echo "PASS 42 - Successful start event sequence"
+
+reset_mock
+export MOCK_SWITCH_FAIL=1
+expect_failure
+
+assert_events \
+    info:kvm_authentication \
+    info:kvm_authenticated \
+    info:kvm_port_selection \
+    err:operation_failed
+
+echo "PASS 43 - KVM switch failure event sequence"
+
+reset_mock
+export MOCK_CLICK_FAIL=1
+expect_failure
+[[ -s "$PENDING" ]]
+
+assert_events \
+    "${PREPARATION_EVENTS[@]}" \
+    err:operation_failed
+
+echo "PASS 44 - Uncertain power command event sequence"
+
+reset_mock
+export MOCK_SYNC_CHANGE=settings
+expect_failure
+[[ ! -e "$PENDING" ]]
+
+assert_events \
+    "${PREPARATION_EVENTS[@]}" \
+    info:pending_released \
+    err:operation_failed
+
+echo "PASS 45 - Released reservation event sequence"
+
+echo "SUCCESS - All 45 server start worker tests passed"

@@ -14,12 +14,20 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 SERVER_ID="${1:-}"
 
+source "$SCRIPT_DIR/syslog.sh"
+
+operation_event() {
+    rsm_syslog "$1" "${RSM_JOB_ID:-}" "$SERVER_ID" "$2"
+}
+
 log() {
     printf '[%s] %s\n' "$(date '+%F %T')" "$*"
 }
 
 die() {
     log "ERROR - $*" >&2
+    operation_event err operation_failed
+    FAILURE_LOGGED=1
     exit 1
 }
 
@@ -81,7 +89,14 @@ BOOT_TIMEOUT=$(jq -er '.boot_timeout' <<< "$PROFILE")
 POLL_INTERVAL=$(jq -er '.poll_interval' <<< "$PROFILE")
 
 cleanup() {
+    local RC=$?
+
+    if (( RC != 0 )) && [[ "${FAILURE_LOGGED:-0}" != "1" ]]; then
+        operation_event err operation_failed
+    fi
+
     kvm_logout >&2 || true
+    return "$RC"
 }
 
 # No power command was sent: release the pending reservation so the
@@ -94,6 +109,7 @@ release_pending() {
        [[ -f "$PENDING" && ! -L "$PENDING" ]] &&
        rm -- "$PENDING" &&
        sync -f "$STATE_DIR"; then
+        operation_event info pending_released
         die "$REASON - no power command sent, pending operation released"
     fi
 
@@ -114,10 +130,14 @@ NETWORK=$(network_status)
     die "Start refused - network status: $NETWORK"
 
 log "Authenticating with KVM"
+operation_event info kvm_authentication
 kvm_login
+operation_event info kvm_authenticated
 
 log "Selecting KVM port $PORT_ID"
+operation_event info kvm_port_selection
 kvm_switch_port "$PORT" "$PORT_ID"
+operation_event info kvm_port_verified
 
 log "Waiting for ATX board"
 STATE=$(kvm_wait_for_atx "$PORT" "$PORT_ID") ||
@@ -136,6 +156,8 @@ rsm_check_power ||
 
 kvm_verify_port "$PORT" "$PORT_ID" ||
     die "KVM port verification failed"
+
+operation_event info atx_precheck_passed
 
 # Persist the operation before issuing any physical command.
 (
@@ -159,6 +181,9 @@ kvm_verify_port "$PORT" "$PORT_ID" ||
 
 sync -f "$PENDING" ||
     die "Unable to persist pending operation"
+
+operation_event info pending_created
+operation_event info power_command_preparation
 
 # Checkpoint 3: revalidate right before the physical command.
 rsm_check_storage ||
@@ -200,7 +225,10 @@ elif (( POWER_RC != 0 )); then
     die "Power command failed or uncertain - pending marker retained"
 fi
 
+operation_event info power_command_accepted
+
 log "Waiting for server boot"
+operation_event info boot_verification
 
 DEADLINE=$(( SECONDS + BOOT_TIMEOUT ))
 
@@ -237,6 +265,9 @@ while (( SECONDS < DEADLINE )); do
 
         sync -f "$STATE_DIR" ||
             die "Server boot verified but pending cleanup persistence failed"
+
+        operation_event info boot_verified
+        operation_event info pending_cleared
 
         log "SUCCESS - Server powered on"
         exit 0
