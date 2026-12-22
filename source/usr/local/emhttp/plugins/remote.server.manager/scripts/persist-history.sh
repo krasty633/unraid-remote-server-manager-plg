@@ -23,7 +23,7 @@ SOURCE="$RUNTIME/last-power.json"
 # Records of versions before 0.6 have no server and are skipped.
 NAME=$(jq -r '
     .job |
-    if .action == "server_start" and
+    if (.action | IN("server_start", "server_shutdown")) and
        (.server_id | type == "string") and
        (.id | type == "string" and
             test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")) and

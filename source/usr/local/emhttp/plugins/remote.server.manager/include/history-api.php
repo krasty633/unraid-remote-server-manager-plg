@@ -23,6 +23,7 @@ function historyList(): never
 
         $records[] = [
             'record' => $name,
+            'action' => $history['job']['action'] ?? null,
             'server_id' => $history['job']['server_id'] ?? null,
             'status' => $history['job']['status'] ?? null,
             'started' => $history['job']['started'] ?? null,

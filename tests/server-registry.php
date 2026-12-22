@@ -181,6 +181,30 @@ $cases = [
         'Local host power management prohibited'
     ],
     [
+        'Local host remote shutdown enabled',
+        ['servers', 0, 'remote_shutdown'],
+        ['enabled' => true, 'ssh_port' => 22],
+        'Local host remote shutdown prohibited'
+    ],
+    [
+        'Invalid remote shutdown flag',
+        ['servers', 2, 'remote_shutdown'],
+        ['enabled' => 'true', 'ssh_port' => 22],
+        'Invalid remote shutdown settings'
+    ],
+    [
+        'Remote shutdown settings not an object',
+        ['servers', 2, 'remote_shutdown'],
+        null,
+        'Invalid remote shutdown settings'
+    ],
+    [
+        'Invalid SSH port',
+        ['servers', 2, 'remote_shutdown'],
+        ['enabled' => true, 'ssh_port' => 65536],
+        'Invalid remote shutdown settings'
+    ],
+    [
         'Unsupported KVM provider',
         ['servers', 0, 'kvm', 'provider'],
         'unknown',

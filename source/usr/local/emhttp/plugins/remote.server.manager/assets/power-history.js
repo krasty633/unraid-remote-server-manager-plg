@@ -31,12 +31,18 @@
         ).join(':');
     }
 
+    const ACTIONS = {
+        server_start: 'START',
+        server_shutdown: 'SHUTDOWN'
+    };
+
     function describe(record) {
         return {
             date: Number.isFinite(record.started)
                 ? new Date(record.started * 1000).toLocaleString()
                 : '--',
             server: String(record.server_id || 'Unknown'),
+            action: ACTIONS[record.action] || '--',
             result: String(record.status || 'unknown').toUpperCase(),
             duration: formatDuration(record.duration_seconds)
         };
@@ -48,6 +54,7 @@
         return $('<tr>').append(
             $('<td>').text(text.date),
             $('<td>').text(text.server),
+            $('<td>').text(text.action),
             $('<td>').text(text.result),
             $('<td>').text(text.duration),
             $('<td>').append(

@@ -78,7 +78,7 @@ window.rsmPowerHistory.refresh();
 window.rsmPowerHistory.refresh();
 
 const record = (name, status, duration) => ({
-    record: name, server_id: '<b>srv</b>', status,
+    record: name, action: 'server_shutdown', server_id: '<b>srv</b>', status,
     started: 1700000000, duration_seconds: duration
 });
 
@@ -91,14 +91,14 @@ requests[1].succeed({ ok: true, records: [], unreadable: 0 });
 
 assert.equal(rows().length, 2);
 assert.deepEqual(
-    rows()[0].children.slice(1, 4).map(cell => cell.text),
-    ['<b>srv</b>', 'COMPLETED', '01:02:05']
+    rows()[0].children.slice(1, 5).map(cell => cell.text),
+    ['<b>srv</b>', 'SHUTDOWN', 'COMPLETED', '01:02:05']
 );
-assert.equal(rows()[1].children[3].text, '--');
+assert.equal(rows()[1].children[4].text, '--');
 assert.equal(text('#rsm-history-status'), '1 unreadable record(s) skipped.');
 console.log('PASS 02 - Records rendered as text, outdated response ignored');
 
-const click = index => rows()[index].children[4].children[0].handlers.click();
+const click = index => rows()[index].children[5].children[0].handlers.click();
 
 click(0);
 click(1);

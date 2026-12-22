@@ -131,6 +131,17 @@ function validateRegistryTransition(
             );
         }
 
+        if ($server['remote_shutdown']['enabled'] &&
+            in_array(
+                $server['management_ip'],
+                $localIps,
+                true
+            )) {
+            throw new RegistryBlocked(
+                'Remote shutdown cannot target a local IP address'
+            );
+        }
+
         if ($server['local_host'] &&
             !in_array(
                 $server['management_ip'],

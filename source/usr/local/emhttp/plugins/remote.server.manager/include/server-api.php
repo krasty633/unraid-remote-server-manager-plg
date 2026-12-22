@@ -18,6 +18,7 @@ function buildServerList(array $registry): array
             'enabled' => $server['enabled'],
             'local_host' => $server['local_host'],
             'power_management' => $server['power_management'],
+            'remote_shutdown' => remoteShutdownSettings($server),
             'kvm' => [
                 'provider' => $server['kvm']['provider'],
                 'port' => $server['kvm']['port'],

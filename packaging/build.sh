@@ -119,7 +119,7 @@ remote.server.manager:
 remote.server.manager: Native Unraid plugin for remote server management.
 remote.server.manager:
 remote.server.manager: Multi-server registry and network monitoring.
-remote.server.manager: KVM switching and controlled remote server startup.
+remote.server.manager: KVM switching, controlled remote startup and shutdown.
 remote.server.manager: Configuration revision and operation safety checks.
 remote.server.manager:
 remote.server.manager: Persistent configuration is managed separately.

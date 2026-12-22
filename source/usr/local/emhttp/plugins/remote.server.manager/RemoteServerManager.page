@@ -14,6 +14,9 @@ Title="Remote Server Manager"
         <button type="button" id="rsm-kvm-settings-open">
             <i class="fa fa-plug"></i> KVM Connection
         </button>
+        <button type="button" id="rsm-shutdown-setup-open">
+            <i class="fa fa-key"></i> Shutdown Setup
+        </button>
         <button type="button" id="rsm-config-open" disabled>
             <i class="fa fa-cog"></i> Configure Servers
         </button>
@@ -55,6 +58,26 @@ Title="Remote Server Manager"
             </div>
         </div>
     </form>
+    <div id="rsm-shutdown-setup-panel" class="rsm-config-box" hidden>
+        <div class="rsm-config-toolbar">
+            <h3>Shutdown Setup</h3>
+            <span id="rsm-shutdown-setup-status" role="status"></span>
+        </div>
+
+        <p>
+            Run this once as root on each server that may be shut down.
+            It installs an SSH key that can only test the connection and
+            shut the server down.
+        </p>
+        <textarea id="rsm-shutdown-command" rows="8" readonly spellcheck="false"></textarea>
+
+        <p>Then test the connection. The test does not shut anything down.</p>
+
+        <div class="rsm-config-actions">
+            <div id="rsm-shutdown-servers" class="rsm-config-save-actions"></div>
+            <button type="button" id="rsm-shutdown-setup-close">Close</button>
+        </div>
+    </div>
     <div id="rsm-config-panel" class="rsm-config-box" hidden>
         <div class="rsm-config-toolbar">
             <h3>Server Configuration</h3>
@@ -220,6 +243,7 @@ Title="Remote Server Manager"
             <tr>
                 <th>Date</th>
                 <th>Server</th>
+                <th>Action</th>
                 <th>Result</th>
                 <th>Duration</th>
                 <th>Log</th>
@@ -243,3 +267,4 @@ Title="Remote Server Manager"
 <script src="/plugins/remote.server.manager/assets/server-operations.js?v=@VERSION@"></script>
 <script src="/plugins/remote.server.manager/assets/server-config.js?v=@VERSION@"></script>
 <script src="/plugins/remote.server.manager/assets/kvm-settings.js?v=@VERSION@"></script>
+<script src="/plugins/remote.server.manager/assets/shutdown-setup.js?v=@VERSION@"></script>

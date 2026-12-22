@@ -21,8 +21,9 @@ archive_power_operation() (
     # archived after a live update.
     if ! jq -e '
         type == "object" and
-        (.action | IN("status", "start", "stop", "server_start")) and
-        (if .action == "server_start" then
+        (.action | IN("status", "start", "stop", "server_start",
+            "server_shutdown")) and
+        (if .action | startswith("server_") then
             (.server_id | type == "string" and test("^[a-z0-9][a-z0-9_-]{0,63}$"))
          else true end) and
         (.status | IN("queued", "running", "completed", "failed")) and

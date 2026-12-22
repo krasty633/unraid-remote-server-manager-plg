@@ -335,6 +335,24 @@
             ),
 
             textField(
+                'Shutdown Timeout (seconds)',
+                server.timeouts.shutdown,
+                function (v) {
+                    server.timeouts.shutdown = v;
+                },
+                { type: 'number', min: 30, max: 3600 }
+            ),
+
+            textField(
+                'SSH Port',
+                server.remote_shutdown.ssh_port,
+                function (v) {
+                    server.remote_shutdown.ssh_port = v;
+                },
+                { type: 'number', min: 1, max: 65535 }
+            ),
+
+            textField(
                 'Poll Interval (seconds)',
                 server.timeouts.poll_interval,
                 function (v) {
@@ -360,6 +378,7 @@
 
                     if (v) {
                         server.power_management = false;
+                        server.remote_shutdown.enabled = false;
                     }
 
                     renderProfiles();
@@ -372,6 +391,15 @@
                 server.power_management,
                 function (v) {
                     server.power_management = v;
+                },
+                server.local_host
+            ),
+
+            checkboxField(
+                'Remote Shutdown (SSH)',
+                server.remote_shutdown.enabled,
+                function (v) {
+                    server.remote_shutdown.enabled = v;
                 },
                 server.local_host
             )
@@ -412,6 +440,10 @@
             enabled: false,
             local_host: false,
             power_management: false,
+            remote_shutdown: {
+                enabled: false,
+                ssh_port: 22
+            },
             kvm: {
                 provider: 'glinet-kvm',
                 port: null,

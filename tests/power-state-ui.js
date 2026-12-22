@@ -32,6 +32,8 @@ function createEnvironment() {
     let overviewBusy = false;
     let configBusy = false;
     let confirmed = true;
+    let typedMessage = null;
+    const alerts = [];
 
     const document = {};
 
@@ -56,6 +58,11 @@ function createEnvironment() {
     start.attrs['data-eligible'] = 'true';
     start.attrs['data-server-id'] = 'test-server';
     start.attrs['data-server-name'] = 'Test Server';
+
+    const shutdown = element('.rsm-shutdown-button');
+    shutdown.attrs['data-eligible'] = 'true';
+    shutdown.attrs['data-server-id'] = 'test-server';
+    shutdown.attrs['data-server-name'] = 'Test Server';
 
     const kvm = element('.rsm-kvm-button');
     kvm.attrs['data-enabled'] = 'true';
@@ -182,7 +189,14 @@ function createEnvironment() {
                     onConfirm();
                 }
             },
-            alert: () => {}
+            confirmTyped: (message, onConfirm) => {
+                typedMessage = message;
+
+                if (confirmed) {
+                    onConfirm();
+                }
+            },
+            alert: message => { alerts.push(message); }
         }
     };
 
@@ -249,6 +263,13 @@ function createEnvironment() {
         status,
         respond,
         clickPower,
+        alerts,
+        typedMessage: () => typedMessage,
+
+        clickShutdown() {
+            handlers.get('click:.rsm-shutdown-button')
+                .call(element('.rsm-shutdown-button'));
+        },
 
         advanceTime(ms) {
             now += ms;
@@ -569,7 +590,112 @@ console.log('\n=== Explicit Settings Actions ===');
     pass('Failed Disable can be retried without enabling power');
 }
 
-assert.equal(passed, 29);
+console.log('\n=== Remote Shutdown ===');
+
+function onlineEnvironment() {
+    const env = createEnvironment();
+
+    env.element('.rsm-network-status strong').textValue = 'ONLINE';
+    env.status('enabled', 'present');
+
+    return env;
+}
+
+function answerPrecheck(env, data) {
+    const request = env.requests.at(-1);
+
+    assert.equal(request.data.action, 'shutdown_precheck');
+    request.callbacks.done({ ok: true, ready: true, mounts: [], ...data });
+    return request;
+}
+
+{
+    const disabled = env =>
+        env.element('.rsm-shutdown-button').disabled;
+
+    assert.equal(disabled(onlineEnvironment()), false);
+
+    const offline = createEnvironment();
+    offline.status('enabled', 'present');
+    assert.equal(disabled(offline), true);
+
+    const env = onlineEnvironment();
+    env.status('disabled', 'absent');
+    assert.equal(disabled(env), true);
+    env.status('enabled', 'present', { power_pending: true });
+    assert.equal(disabled(env), true);
+    env.element('.rsm-shutdown-button').attrs['data-eligible'] = 'false';
+    env.status('enabled', 'present');
+    assert.equal(disabled(env), true);
+
+    pass('Shutdown only for enabled servers that are online');
+}
+
+{
+    const env = onlineEnvironment();
+    env.clickShutdown();
+
+    const precheck = env.requests.at(-1);
+    const count = env.requests.length;
+    precheck.callbacks.done({ ok: true, ready: false, mounts: [] });
+    assert.equal(env.requests.length, count);
+    assert.match(env.alerts[0], /not set up/);
+
+    pass('Missing SSH setup reported before the confirmation');
+}
+
+{
+    const env = onlineEnvironment();
+    env.setConfirmed(false);
+    env.clickShutdown();
+
+    const count = env.requests.length;
+    answerPrecheck(env, { mounts: ['/mnt/remotes/backup'] });
+    assert.equal(env.requests.length, count);
+    assert.match(env.typedMessage(), /Shut down Test Server\?/);
+    assert.match(env.typedMessage(), /WARNING[^]*\/mnt\/remotes\/backup/);
+
+    pass('Cancelled shutdown sends nothing, mounted shares shown');
+}
+
+{
+    const env = onlineEnvironment();
+    env.clickShutdown();
+
+    // jQuery runs "always" after "done"; the dialog answer comes later.
+    const precheck = env.requests.at(-1);
+    env.setConfirmed(false);
+    precheck.callbacks.done({ ok: true, ready: true, mounts: [] });
+    precheck.callbacks.always();
+    env.setConfirmed(true);
+    env.clickShutdown();
+
+    const second = env.requests.at(-1);
+    second.callbacks.always();
+    second.callbacks.done({ ok: true, ready: true, mounts: [] });
+
+    const start = env.requests.at(-1);
+    assert.equal(start.data.operation, 'server_shutdown');
+    assert.equal(start.data.confirmation, 'y');
+    assert.equal(start.data.server_id, 'test-server');
+
+    start.callbacks.done({ ok: true, job_id: 'job-1' });
+    start.callbacks.always();
+    env.respond({
+        ok: true, active: false, power_pending: false,
+        power_enabled: true, power_persistent_state: 'enabled',
+        power_runtime_state: 'present',
+        job: {
+            id: 'job-1', action: 'server_shutdown',
+            server_id: 'test-server', status: 'failed'
+        }
+    });
+    assert.match(env.alerts.at(-1), /not confirmed/);
+
+    pass('Confirmed shutdown sent, failure shown as a warning');
+}
+
+assert.equal(passed, 33);
 
 console.log(
     `\nSUCCESS - All ${passed} power state UI tests passed`

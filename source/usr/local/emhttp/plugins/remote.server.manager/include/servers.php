@@ -104,6 +104,27 @@ function validateServerRegistry(array $config): array
             }
         }
 
+        $shutdown = $server['remote_shutdown'] ?? null;
+
+        // Missing in configurations saved before remote shutdown.
+        if (array_key_exists('remote_shutdown', $server)) {
+            $sshPort = $shutdown['ssh_port'] ?? null;
+
+            if (!is_array($shutdown) ||
+                !is_bool($shutdown['enabled'] ?? null) ||
+                !is_int($sshPort) || $sshPort < 1 || $sshPort > 65535) {
+                throw new RuntimeException(
+                    "Invalid remote shutdown settings: $id"
+                );
+            }
+
+            if ($shutdown['enabled'] && $server['local_host']) {
+                throw new RuntimeException(
+                    "Local host remote shutdown prohibited: $id"
+                );
+            }
+        }
+
         $kvm = $server['kvm'] ?? null;
 
         if (!is_array($kvm) ||
@@ -223,6 +244,17 @@ function loadServerRegistry(
     bool $allowMissing = false
 ): array {
     return loadServerRegistrySnapshot($path, $allowMissing)['registry'];
+}
+
+/**
+ * Remote shutdown is off unless it was enabled for the server.
+ */
+function remoteShutdownSettings(array $server): array
+{
+    return [
+        'enabled' => $server['remote_shutdown']['enabled'] ?? false,
+        'ssh_port' => $server['remote_shutdown']['ssh_port'] ?? 22
+    ];
 }
 
 function getServerProfile(array $registry, string $id): array

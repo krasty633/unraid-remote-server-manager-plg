@@ -14,6 +14,7 @@
     let pendingOperation = null;
     let lastCompletedJob = null;
     let statusObservedAt = 0;
+    let requestedShutdown = null;
 
     function request(data) {
         return $.ajax({
@@ -188,6 +189,24 @@
             window.rsmKvmSwitch.isBusy() ||
             window.rsmServerOverview.isBusy();
 
+        $('.rsm-shutdown-button').each(function () {
+            const button = $(this);
+            const card = button.closest('.rsm-overview-card');
+
+            button.prop('disabled',
+                blocked ||
+                !/^[a-f0-9]{64}$/.test(
+                    card.attr('data-revision') || ''
+                ) ||
+                button.attr('data-eligible') !== 'true' ||
+                card.find('.rsm-network-status strong').text() !==
+                    'ONLINE' ||
+                Date.now() - Number(
+                    card.attr('data-network-observed-at') || 0
+                ) > 45000
+            );
+        });
+
         $('.rsm-start-button').each(function () {
             const button = $(this);
             const card = button.closest('.rsm-overview-card');
@@ -277,7 +296,9 @@
             active
                 ? (job.action === 'server_start'
                     ? 'STARTING ' + job.server_id
-                    : 'BUSY')
+                    : job.action === 'server_shutdown'
+                        ? 'SHUTTING DOWN ' + job.server_id
+                        : 'BUSY')
                 : 'IDLE'
         );
 
@@ -301,7 +322,10 @@
         );
 
         $('#rsm-last-action').text(
-            previous ? 'START' : '--'
+            !previous
+                ? '--'
+                : previous.action === 'server_shutdown'
+                    ? 'SHUTDOWN' : 'START'
         );
 
         $('#rsm-last-result').text(
@@ -318,15 +342,25 @@
         );
 
         if (!active &&
-            job.action === 'server_start' &&
+            ['server_start', 'server_shutdown'].includes(job.action) &&
             job.id !== lastCompletedJob) {
 
             lastCompletedJob = job.id;
 
             $('.rsm-start-button').prop('disabled', true);
+            $('.rsm-shutdown-button').prop('disabled', true);
 
             $('#rsm-overview-refresh').trigger('click');
             window.rsmPowerHistory?.refresh();
+
+            if (job.id === requestedShutdown &&
+                job.status !== 'completed') {
+                window.rsmDialog.alert(
+                    'The shutdown of ' + job.server_id +
+                    ' is not confirmed. Nothing was forced. ' +
+                    'See the operation log and check the server.'
+                );
+            }
         }
 
         updateButtons();
@@ -444,6 +478,118 @@
                 submitting = false;
                 pollJob();
             });
+        });
+    });
+
+    function shutdownMessage(name, mounts) {
+        let message = 'Shut down ' + name + '?\n\n' +
+            'All services, containers and virtual machines on it stop.';
+
+        if (mounts.length > 0) {
+            message += '\n\nWARNING: This Unraid host still uses shares ' +
+                'of ' + name + ':\n' + mounts.join('\n') + '\n' +
+                'Unmount them first, or access to them may hang.';
+        }
+
+        return message +
+            '\n\nType y to shut down or N to cancel (case-sensitive).';
+    }
+
+    function submitShutdown(id, name, revision) {
+        submitting = true;
+        updateButtons();
+
+        $('#rsm-operation').text('REQUESTING SHUTDOWN ' + name);
+
+        request({
+            action: 'job_start',
+            operation: 'server_shutdown',
+            server_id: id,
+            revision: revision,
+            confirmation: 'y'
+        }).done(function (data) {
+            invalidateStatus();
+
+            if (data.ok === true && data.job_id) {
+                requestedShutdown = data.job_id;
+                $('#rsm-operation').text('SHUTDOWN REQUESTED');
+            } else {
+                window.rsmDialog.alert('Job reservation not confirmed');
+            }
+        }).fail(function (xhr) {
+            invalidateStatus();
+
+            if (xhr.status === 409) {
+                $('#rsm-overview-refresh').trigger('click');
+            }
+
+            window.rsmDialog.alert(
+                xhr.responseJSON?.error ||
+                'Shutdown request uncertain. Check operation status.'
+            );
+        }).always(function () {
+            submitting = false;
+            pollJob();
+        });
+    }
+
+    $(document).on('click', '.rsm-shutdown-button', function () {
+        updateButtons();
+
+        if (this.disabled || submitting) {
+            return;
+        }
+
+        const id = $(this).attr('data-server-id');
+        const name = $(this).attr('data-server-name');
+        const revision = $(this)
+            .closest('.rsm-overview-card')
+            .attr('data-revision');
+
+        submitting = true;
+        updateButtons();
+
+        request({
+            action: 'shutdown_precheck',
+            server_id: id
+        }).done(function (data) {
+            if (data.ok !== true || !Array.isArray(data.mounts)) {
+                window.rsmDialog.alert('Invalid shutdown check response');
+                return;
+            }
+
+            if (data.ready !== true) {
+                window.rsmDialog.alert(
+                    'SSH access to ' + name + ' is not set up. ' +
+                    'Open Shutdown Setup first.'
+                );
+                return;
+            }
+
+            // The launcher checks the revision, power management and
+            // locks again, so a change while typing is caught there.
+            window.rsmDialog.confirmTyped(
+                shutdownMessage(name, data.mounts),
+                function () {
+                    if (isBusy()) {
+                        window.rsmDialog.alert(
+                            'Another operation is running. ' +
+                            'Nothing was sent.'
+                        );
+                        return;
+                    }
+
+                    submitShutdown(id, name, revision);
+                },
+                'Shut down ' + name
+            );
+        }).fail(function (xhr) {
+            window.rsmDialog.alert(
+                xhr.responseJSON?.error || 'Shutdown check failed'
+            );
+        }).always(function () {
+            submitting = false;
+            updateButtons();
         });
     });
 
