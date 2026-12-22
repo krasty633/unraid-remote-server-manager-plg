@@ -112,30 +112,8 @@ on Unraid 7.4.1.
 
 ## Installation
 
-This project is currently under active development.
-Community Applications distribution is not yet available.
-
-### Building a release
-
-Versions are zero-padded dates such as `2026.12.22`, with a
-letter for a second release on the same day (`2026.12.22a`),
-because Unraid compares plugin versions as text.
-
-Releases are automatic: when `VERSION` changes on `main`,
-the *Release* workflow runs the tests, builds the package,
-creates the tag `v<version>` and publishes a GitHub release
-with the `.txz` and the `.plg`. Add a section for the new
-version to `CHANGELOG.md` first; it becomes the release
-notes. The workflow can also be started by hand under
-*Actions > Release*; it does nothing if the tag exists.
-
-To build locally:
-
-    packaging/build.sh
-
-This creates `dist/remote.server.manager.plg` and the
-matching `.txz` package. Slackware's `makepkg` is used when
-available, otherwise `tar` and `xz` create the same archive.
+This project is under active development and is not yet
+available in Community Applications.
 
 ### Installing on Unraid
 
@@ -144,12 +122,10 @@ In *Plugins > Install Plugin*, enter:
     https://github.com/krasty633/unraid-remote-server-manager-plg/releases/latest/download/remote.server.manager.plg
 
 Unraid downloads the package, checks its SHA256 and
-installs it. *Check for Updates* uses the same URL.
-GitHub's `latest` link skips pre-releases, so publish
-releases as regular releases. Downloads only work while
-the repository (or at least its releases) is public.
+installs it. *Check for Updates* uses the same URL. Continue
+with [First setup](#first-setup).
 
-Offline installation still works: copy the `.txz` to
+To install offline, copy the `.txz` to
 `/boot/config/plugins/remote.server.manager/` and install
 the `.plg` from the flash drive. The package is only
 downloaded when it is not already cached there.
@@ -226,6 +202,30 @@ The steps of a start are also sent to syslog:
 
     grep remote-server-manager /var/log/syslog
 
+## Building a release
+
+Versions are zero-padded dates such as `2026.12.22`, with a
+letter for a second release on the same day (`2026.12.22a`),
+because Unraid compares plugin versions as text.
+
+Releases are automatic: when `VERSION` changes on `main`,
+the *Release* workflow runs the tests, builds the package,
+creates the tag `v<version>` and publishes a GitHub release
+with the `.txz` and the `.plg`. Add a section for the new
+version to `CHANGELOG.md` first; it becomes the release
+notes. The workflow can also be started by hand under
+*Actions > Release*; it does nothing if the tag exists.
+Publish regular releases: GitHub's `latest` link, which the
+plugin uses for updates, skips pre-releases.
+
+To build locally:
+
+    packaging/build.sh
+
+This creates `dist/remote.server.manager.plg` and the
+matching `.txz` package. Slackware's `makepkg` is used when
+available, otherwise `tar` and `xz` create the same archive.
+
 ## Validation
 
 Every push and pull request runs the regression suites,
@@ -241,7 +241,6 @@ switching and reboot persistence.
 - Further stability and security improvements
 - Extended provider abstraction
 - Improved operation auditing
-- Public plugin distribution
 - Unraid Community Applications integration
 
 ## Current Limitations
