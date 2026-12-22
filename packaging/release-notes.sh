@@ -31,8 +31,7 @@ In Unraid, open *Plugins > Install Plugin* and enter:
 
     https://github.com/krasty633/unraid-remote-server-manager-plg/releases/latest/download/remote.server.manager.plg
 
-This works only while the repository or its releases are public.
-Otherwise copy both files to
+To install offline, copy both files to
 \`/boot/config/plugins/remote.server.manager/\` and install the
 \`.plg\` from there.
 INSTALL
