@@ -388,7 +388,10 @@
             });
 
             status.text(
-                response.servers.length + ' configured servers'
+                response.servers.length === 0
+                    ? 'No servers yet. Set up the KVM Connection, ' +
+                        'then add servers under Configure Servers.'
+                    : response.servers.length + ' configured servers'
             );
 
         }).fail(function (xhr) {

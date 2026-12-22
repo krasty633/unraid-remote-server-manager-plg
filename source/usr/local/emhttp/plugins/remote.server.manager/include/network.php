@@ -55,7 +55,7 @@ function buildNetworkStatus(array $registry): array
 function serverNetworkStatus(): never
 {
     try {
-        $registry = loadServerRegistry();
+        $registry = loadServerRegistry(allowMissing: true);
         $response = buildNetworkStatus($registry);
     } catch (Throwable $e) {
         error_log(

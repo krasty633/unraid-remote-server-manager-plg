@@ -158,9 +158,39 @@ function validateServerRegistry(array $config): array
     return $registry;
 }
 
+// Stands in for a registry that has not been created yet.
+const RSM_EMPTY_REGISTRY = '{"schema_version":1,"servers":[]}';
+
+/**
+ * True on a new installation: the configuration directory is there,
+ * but no registry has been saved. An unavailable flash drive also
+ * lacks the directory and is therefore not mistaken for a new setup.
+ */
+function isServerRegistryMissing(string $path): bool
+{
+    clearstatcache(true, $path);
+
+    return is_dir(dirname($path)) &&
+        is_readable(dirname($path)) &&
+        !file_exists($path) &&
+        !is_link($path);
+}
+
+/**
+ * Status and overview requests set $allowMissing and get an empty
+ * registry on a new installation. Power and KVM operations stay strict.
+ */
 function loadServerRegistrySnapshot(
-    string $path = RSM_SERVER_CONFIG
+    string $path = RSM_SERVER_CONFIG,
+    bool $allowMissing = false
 ): array {
+    if ($allowMissing && isServerRegistryMissing($path)) {
+        return [
+            'registry' => [],
+            'revision' => hash('sha256', RSM_EMPTY_REGISTRY)
+        ];
+    }
+
     if (!is_file($path) || !is_readable($path)) {
         throw new RuntimeException('Server configuration unavailable');
     }
@@ -189,9 +219,10 @@ function loadServerRegistrySnapshot(
 }
 
 function loadServerRegistry(
-    string $path = RSM_SERVER_CONFIG
+    string $path = RSM_SERVER_CONFIG,
+    bool $allowMissing = false
 ): array {
-    return loadServerRegistrySnapshot($path)['registry'];
+    return loadServerRegistrySnapshot($path, $allowMissing)['registry'];
 }
 
 function getServerProfile(array $registry, string $id): array

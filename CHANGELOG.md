@@ -5,6 +5,28 @@ documented in this file.
 
 The project is currently in its development phase.
 
+## [2026.12.22] - 2026-12-22
+
+### Added
+
+- First setup in the WebGUI. Without a `servers.json` the
+  server list is empty and can be edited; before, servers
+  could only be added to an existing file.
+- *KVM Connection* form for URL, user and password with a
+  connection test. The test lists the KVM ports with the ID
+  and index needed for the server configuration. The saved
+  password is never sent to the browser.
+- Self-signed KVM certificates: the form shows the
+  certificate and, once confirmed, accepts exactly its public
+  key (`KVM_PINNED_KEY`). No password is sent before that.
+
+### Changed
+
+- Versions are dates. Unraid compares plugin versions as
+  text, where `0.10.0` is older than `0.9.0`.
+
+Existing credentials and server configurations stay valid.
+
 ## [0.9.0-dev] - 2026-12-22
 
 ### Added

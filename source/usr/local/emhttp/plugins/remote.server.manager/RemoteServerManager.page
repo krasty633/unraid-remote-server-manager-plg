@@ -11,11 +11,51 @@ Title="Remote Server Manager"
         <h2>Server Overview</h2>
         <span id="rsm-overview-status"></span>
         <button type="button" id="rsm-overview-refresh">Refresh</button>
+        <button type="button" id="rsm-kvm-settings-open">
+            <i class="fa fa-plug"></i> KVM Connection
+        </button>
         <button type="button" id="rsm-config-open" disabled>
             <i class="fa fa-cog"></i> Configure Servers
         </button>
     </div>
-    <div id="rsm-config-panel" hidden>
+    <form id="rsm-kvm-settings-panel" class="rsm-config-box" autocomplete="off" hidden>
+        <div class="rsm-config-toolbar">
+            <h3>KVM Connection</h3>
+            <span id="rsm-kvm-settings-status" role="status"></span>
+        </div>
+
+        <div class="rsm-config-fields">
+            <label class="rsm-config-field">
+                <span>KVM URL (https)</span>
+                <input type="text" id="rsm-kvm-url" placeholder="https://192.168.1.50" spellcheck="false">
+            </label>
+            <label class="rsm-config-field">
+                <span>User</span>
+                <input type="text" id="rsm-kvm-user" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="rsm-config-field">
+                <span>Password</span>
+                <input type="password" id="rsm-kvm-password" autocomplete="new-password">
+            </label>
+        </div>
+
+        <p>
+            Certificate: <span id="rsm-kvm-certificate"></span>
+            <button type="button" id="rsm-kvm-unpin" hidden>Remove</button>
+        </p>
+
+        <div id="rsm-kvm-ports"></div>
+
+        <div class="rsm-config-actions">
+            <button type="button" id="rsm-kvm-test">Test Connection</button>
+
+            <div class="rsm-config-save-actions">
+                <button type="button" id="rsm-kvm-cancel">Close</button>
+                <button type="submit" id="rsm-kvm-save">Save</button>
+            </div>
+        </div>
+    </form>
+    <div id="rsm-config-panel" class="rsm-config-box" hidden>
         <div class="rsm-config-toolbar">
             <h3>Server Configuration</h3>
             <span id="rsm-config-status" role="status"></span>
@@ -202,3 +242,4 @@ Title="Remote Server Manager"
 <script src="/plugins/remote.server.manager/assets/power-history.js?v=@VERSION@"></script>
 <script src="/plugins/remote.server.manager/assets/server-operations.js?v=@VERSION@"></script>
 <script src="/plugins/remote.server.manager/assets/server-config.js?v=@VERSION@"></script>
+<script src="/plugins/remote.server.manager/assets/kvm-settings.js?v=@VERSION@"></script>

@@ -22,6 +22,12 @@
 
 <CHANGES>
 ### &version;
+- First setup in the WebGUI: no files need to be created by hand.
+- KVM Connection form with a connection test.
+- Self-signed KVM certificates can be trusted by their public key.
+- Versions are dates from now on.
+
+### 0.9.0-dev
 - Power history of the last 50 starts, kept across reboots.
 - Syslog messages for each step of a server start.
 

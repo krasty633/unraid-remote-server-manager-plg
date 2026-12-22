@@ -122,7 +122,7 @@ function serverKvmStatus(): never
     }
 
     try {
-        $registry = loadServerRegistry();
+        $registry = loadServerRegistry(allowMissing: true);
 
         $output = [];
         $exitCode = 0;

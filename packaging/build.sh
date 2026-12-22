@@ -7,16 +7,17 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 NAME="remote.server.manager"
 
-# The VERSION file is the only place the version is maintained.
+# The VERSION file is the only place the version is maintained. Unraid
+# compares plugin versions as text, so they are zero-padded dates; a
+# second release on the same day gets a letter (2026.12.22a).
 PLUGIN_VERSION="$(tr -d '[:space:]' < "$REPO/VERSION")"
 
-[[ "$PLUGIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]] || {
+[[ "$PLUGIN_VERSION" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}[a-z]?$ ]] || {
     echo "ERROR - Invalid version in VERSION: $PLUGIN_VERSION"
     exit 1
 }
 
-# Slackware package versions cannot contain dashes.
-VERSION="${PLUGIN_VERSION//-/_}"
+VERSION="$PLUGIN_VERSION"
 ARCH="noarch"
 BUILD="1"
 

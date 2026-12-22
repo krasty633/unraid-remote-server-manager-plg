@@ -363,12 +363,19 @@ try {
         'No temporary files remaining'
     );
 
+    check(
+        readRegistryConfiguration(
+            $directory . '/missing.json'
+        )['config']['servers'] === [],
+        'Missing registry read as empty for the first setup'
+    );
+
     expectException(
         fn() => readRegistryConfiguration(
-            $directory . '/missing.json'
+            $directory . '/missing/servers.json'
         ),
         RuntimeException::class,
-        'Missing registry rejected'
+        'Unavailable registry directory rejected'
     );
 
     writeRegistryFile($path, '{invalid json');

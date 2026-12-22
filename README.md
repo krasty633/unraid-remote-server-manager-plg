@@ -24,6 +24,7 @@ target servers.
 - Network reachability monitoring
 - Remote server power-on
 - KVM port switching
+- KVM connection form with connection test
 - GL.iNet KVM provider integration
 - Direct links to server management interfaces
 - Persistent power management settings
@@ -42,6 +43,7 @@ target servers.
 | --- | --- |
 | GL.iNet Comet X (GL-RM4PE) | Tested |
 | GL.iNet ATX Power Control | Tested |
+| Other GL.iNet models | Not tested; the KVM must report switchable ports |
 | Other KVM providers | Not currently supported |
 
 ## Supported Target Systems
@@ -115,6 +117,10 @@ Community Applications distribution is not yet available.
 
 ### Building a release
 
+Versions are zero-padded dates such as `2026.12.22`, with a
+letter for a second release on the same day (`2026.12.22a`),
+because Unraid compares plugin versions as text.
+
 Releases are automatic: when `VERSION` changes on `main`,
 the *Release* workflow runs the tests, builds the package,
 creates the tag `v<version>` and publishes a GitHub release
@@ -152,10 +158,27 @@ Updates and removal wait for running operations. They
 suspend power management while the package is replaced
 and restore it from the persistent setting afterwards.
 
+### First setup
+
+1. Open *KVM Connection*, enter the address, user and
+   password of the KVM and select *Test Connection*.
+2. If the KVM uses a self-signed certificate, compare the
+   fingerprint with the one your browser shows and confirm it.
+   From then on only this key is accepted.
+3. The test lists the KVM ports with their *Port ID* and
+   *Port Index*. Select *Save*.
+4. Open *Configure Servers* and add a server for each port.
+   Mark the Unraid host itself as *Local Host*.
+5. To start servers remotely, enable *Power Management* for
+   the server and then globally under *Operation Status*.
+
+Two-factor authentication must be off on the KVM.
+
 ### KVM credentials
 
-Create
-`/boot/config/plugins/remote.server.manager/secrets/credentials.conf`:
+The form writes
+`/boot/config/plugins/remote.server.manager/secrets/credentials.conf`.
+The file can also be created by hand:
 
     KVM_URL=https://kvm.example.lan
     KVM_USER=admin
@@ -164,6 +187,11 @@ Create
 The file is read as plain `KEY=VALUE` data and is never
 executed. Quotes around a value are removed and the rest is
 taken literally (no `$` expansion or `\` escapes).
+
+By default the certificate of the KVM must be trusted by
+Unraid. With the optional `KVM_PINNED_KEY=sha256//...` exactly
+this public key is accepted instead. If the KVM gets a new
+key, connections fail until it is confirmed in the form.
 
 The plugin logs in once and reuses the KVM session for up
 to one hour. The session token is kept in RAM only
@@ -181,7 +209,7 @@ does not answer pings within the boot timeout), the
 plugin keeps a pending marker and blocks further power
 operations, KVM switching and configuration changes.
 Check the server, then use *Mark as resolved* next to
-*Pending Operation*. No power command is sent; the
+*Unconfirmed Start*. No power command is sent; the
 marker is kept as `state/server-start.resolved.json`.
 
 ### Power history

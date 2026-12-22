@@ -6,7 +6,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="$REPO/source/usr/local/emhttp/plugins/remote.server.manager"
 TEMPLATE="$REPO/packaging/remote.server.manager.plg.in"
 VERSION="$(tr -d '[:space:]' < "$REPO/VERSION")"
-PACKAGE="remote.server.manager-${VERSION//-/_}-noarch-1.txz"
+PACKAGE="remote.server.manager-$VERSION-noarch-1.txz"
 
 TEST="$(mktemp -d /tmp/rsm-lifecycle.XXXXXX)"
 trap 'rm -rf -- "$TEST"' EXIT

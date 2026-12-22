@@ -36,8 +36,18 @@ require_once __DIR__ . "/server-config-api.php";
 require_once __DIR__ . "/settings-api.php";
 require_once __DIR__ . "/pending-api.php";
 require_once __DIR__ . "/history-api.php";
+require_once __DIR__ . "/kvm-settings-api.php";
 
 switch ($_POST["action"] ?? "") {
+    case "kvm_settings_get":
+        kvmSettingsGet();
+        break;
+    case "kvm_settings_test":
+        kvmSettingsTest();
+        break;
+    case "kvm_settings_save":
+        kvmSettingsSave();
+        break;
     case "history_list":
         historyList();
         break;
