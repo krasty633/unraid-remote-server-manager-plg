@@ -22,6 +22,9 @@
 
 <CHANGES>
 ### &version;
+- Power history shows the newest five entries, Show all opens the rest.
+
+### 2026.12.24
 - Shut servers down cleanly over SSH, off by default for each server.
 - Restricted SSH key: it can only test the connection and shut down.
 - Confirmation by typing a lowercase y.
