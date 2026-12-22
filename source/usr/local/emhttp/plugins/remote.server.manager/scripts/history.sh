@@ -100,3 +100,13 @@ archive_power_operation() (
 
     return 0
 )
+
+# Copy the archived operation to the flash drive. Bounded in time and
+# without the inherited locks, so a slow or failing flash drive cannot
+# hold up or block power operations.
+persist_power_operation() {
+    timeout -k 2 10 /bin/bash \
+        "$(dirname -- "${BASH_SOURCE[0]}")/persist-history.sh" \
+        "${1:?Runtime directory required}" \
+        </dev/null >/dev/null 2>&1 8>&- 9>&-
+}

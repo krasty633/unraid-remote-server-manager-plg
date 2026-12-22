@@ -22,6 +22,14 @@
 
 <CHANGES>
 ### &version;
+- Power history of the last 50 starts, kept across reboots.
+- Syslog messages for each step of a server start.
+
+### 0.8.1-dev
+- A start that sent no power command no longer blocks further starts.
+- Power-on only after a stable "off" state.
+
+### 0.8.0-dev
 - Unraid dialogs instead of browser pop-ups.
 - Clearer status labels.
 - MIT license.

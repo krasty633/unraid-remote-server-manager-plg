@@ -23,10 +23,11 @@ RUNTIME="$TEST/runtime"
 STATE="$RUNTIME/operation.json"
 HISTORY="$RUNTIME/last-power.json"
 
-for SCRIPT in launcher worker history preconditions; do
+for SCRIPT in launcher worker history persist-history preconditions; do
     sed \
         -e "s|/run/remote-server-manager|$RUNTIME|g" \
         -e "s|/boot/config/plugins/remote.server.manager/state|$TEST/state|g" \
+        -e "s|/boot/config/plugins/remote.server.manager/history|$TEST/history|g" \
         -e 's|mountpoint -q /boot|mountpoint -q /|' \
         "$SOURCE/$SCRIPT.sh" > "$TEST/$SCRIPT.sh"
 done
@@ -87,6 +88,8 @@ set -euo pipefail
 
 [[ "$1" == "test-server" ]] || exit 64
 
+[[ "${RSM_JOB_ID:-}" == "$(jq -r .id "$TEST/runtime/operation.json")" ]] || exit 65
+
 [[ "/proc/$$/fd/9" -ef "$TEST/runtime/worker.lock" ]] ||
     exit 75
 
@@ -112,6 +115,12 @@ fi
 echo "SUCCESS - Simulated server boot"
 MOCK
 
+cat > "$TEST/syslog.sh" <<'MOCK'
+rsm_syslog() {
+    printf "%s|%s|%s|%s|%s\n" "$1" "$2" "$3" "$4" "${5:-}" >> "$TEST/syslog-events"
+}
+MOCK
+
 echo "=== Isolation Validation ==="
 
 grep -Fxq "RSM_STATE_DIR=\"$TEST/state\"" "$TEST/preconditions.sh"
@@ -124,6 +133,7 @@ if grep -En \
     "$TEST/launcher.sh" \
     "$TEST/worker.sh" \
     "$TEST/history.sh" \
+    "$TEST/persist-history.sh" \
     "$TEST/preconditions.sh" \
     "$TEST/include/servers.php" \
     "$TEST/include/settings.php" \
@@ -300,6 +310,19 @@ jq -e --arg id "$JOB_ID" '
 
 echo "PASS 06 - Successful power history archival"
 
+printf "%s\n" \
+    "info|$JOB_ID|test-server|worker_started|" \
+    "info|$JOB_ID|test-server|worker_finished|0" |
+    diff -u - "$TEST/syslog-events"
+
+jq -e --slurpfile last "$HISTORY" '
+    .schema_version == 1 and
+    .job == $last[0].job and
+    .log == $last[0].log
+' "$TEST/history/"*"-$JOB_ID.json" >/dev/null
+
+echo "PASS - Worker syslog events and persistent record"
+
 cp "$HISTORY" "$TEST/history-before.json"
 cp "$STATE" "$TEST/state-before.json"
 cp "$RUNTIME/operation.log" "$TEST/log-before.txt"
@@ -350,6 +373,11 @@ jq -e --arg id "$FAILED_ID" '
 ' "$HISTORY" >/dev/null
 
 echo "PASS 09 - Failed power history archival"
+
+grep -Fxq "err|$FAILED_ID|test-server|worker_finished|1" "$TEST/syslog-events"
+jq -e '.job.status == "failed"' "$TEST/history/"*"-$FAILED_ID.json" >/dev/null
+
+echo "PASS - Failed start in syslog and persistent history"
 
 unset MOCK_START_FAIL
 

@@ -16,7 +16,7 @@ mkdir -p "$RUNTIME" "$TEST/state"
 
 echo "=== Prepare Isolated Test Environment ==="
 
-cp "$SOURCE"/{launcher,worker,history,preconditions}.sh "$TEST/"
+cp "$SOURCE"/{launcher,worker,history,persist-history,preconditions}.sh "$TEST/"
 cp "$SOURCE/validate-power-settings.php" "$TEST/"
 cp "$SOURCE/../include/settings.php" "$TEST/"
 
@@ -44,6 +44,11 @@ sed -i \
     -e "s|^RSM_POWER_MARKER=.*|RSM_POWER_MARKER=\"$RUNTIME/power-enabled\"|" \
     -e 's|mountpoint -q /boot|mountpoint -q /|' \
     "$TEST/preconditions.sh"
+
+sed -i \
+    -e "s|^HISTORY_DIR=.*|HISTORY_DIR=\"$TEST/history\"|" \
+    -e 's|mountpoint -q /boot|mountpoint -q /|' \
+    "$TEST/persist-history.sh"
 
 cat > "$TEST/validate-revision.php" <<'PHP'
 <?php
@@ -73,6 +78,8 @@ fi
 echo "SUCCESS - Mock operation completed"
 MOCK
 
+printf '%s\n' 'rsm_syslog() { return 0; }' > "$TEST/syslog.sh"
+
 chmod 755 "$TEST/"*.sh
 
 echo "=== Verify Test Isolation ==="
@@ -94,6 +101,7 @@ if grep -En \
     "$TEST/launcher.sh" \
     "$TEST/worker.sh" \
     "$TEST/history.sh" \
+    "$TEST/persist-history.sh" \
     "$TEST/preconditions.sh" \
     "$TEST/settings.php" \
     "$TEST/validate-power-settings.php"
@@ -388,10 +396,47 @@ assert_settings_blocked
 echo "PASS - Persistent settings symlink blocks launcher"
 
 echo
-echo "=== Test Summary ==="
-echo "Passed: 12"
-echo "Failed: 0"
-echo "Total:  12"
+echo "=== Test 13 - Persistent History ==="
+
+# Tests 1, 3 and 4 ran real workers, test 5 recovered a job.
+[[ "$(find "$TEST/history" -name '*.json' | wc -l)" -eq 4 ]]
+
+jq -e '.job.status == "interrupted"' \
+    "$TEST/history/"*"-$INTERRUPTED_ID.json" >/dev/null
+
+echo "PASS - Completed, failed and interrupted starts saved"
 
 echo
-echo "SUCCESS - All 12 lifecycle tests passed"
+echo "=== Test 14 - Unusable History Never Blocks a Start ==="
+
+rm -- "$TEST/settings.json"
+mv -- "$TEST/settings-target.json" "$TEST/settings.json"
+rm -f -- "$RUNTIME/operation.json"
+
+rm -r -- "$TEST/history"
+touch "$TEST/history"
+
+run_job test-server-a completed
+grep -Fq "Power history not saved to flash drive" "$RUNTIME/operation.log"
+
+run_job test-server-b completed
+
+echo "PASS - Starts work while history cannot be written"
+
+LAST_ID=$(jq -r '.job.id' "$RUNTIME/last-power.json")
+rm -- "$TEST/history"
+
+run_job test-server-a completed
+[[ -f "$(echo "$TEST/history/"*"-$LAST_ID.json")" ]]
+[[ "$(find "$TEST/history" -name '*.json' | wc -l)" -eq 2 ]]
+
+echo "PASS - Missed record is saved with the next start"
+
+echo
+echo "=== Test Summary ==="
+echo "Passed: 14"
+echo "Failed: 0"
+echo "Total:  14"
+
+echo
+echo "SUCCESS - All 14 lifecycle tests passed"

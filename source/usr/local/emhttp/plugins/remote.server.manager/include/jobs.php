@@ -72,23 +72,72 @@ function readJob(): array
         : ['status' => 'unknown'];
 }
 
-function readPowerHistory(): ?array
+/**
+ * Read an archived power operation, or null if it is unusable.
+ */
+function readHistoryRecord(string $file): ?array
 {
-    $file = RSM_RUNTIME . "/last-power.json";
-
-    if (!is_readable($file)) {
+    if (!is_file($file) || is_link($file) || !is_readable($file) ||
+        filesize($file) > 1048576) {
         return null;
     }
 
-    $history = json_decode((string) file_get_contents($file), true);
+    $history = json_decode((string) @file_get_contents($file), true);
 
     if (!is_array($history) ||
-        !is_array($history["job"] ?? null) ||
-        !is_string($history["log"] ?? null)) {
+        !is_array($history['job'] ?? null) ||
+        !is_string($history['log'] ?? null)) {
         return null;
     }
 
     return $history;
+}
+
+/**
+ * Files of the persistent history by record name, newest first.
+ * The names start with the zero-padded start time.
+ */
+function persistentHistoryFiles(): array
+{
+    $directory = dirname(RSM_STATE_DIR) . '/history';
+    $files = [];
+
+    foreach (is_dir($directory) ? (@scandir($directory) ?: []) : [] as $entry) {
+        if (preg_match(
+            '/^([0-9]{12}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.json$/D',
+            $entry,
+            $match
+        )) {
+            $files[$match[1]] = $directory . '/' . $entry;
+        }
+    }
+
+    krsort($files, SORT_STRING);
+
+    return $files;
+}
+
+/**
+ * The last power operation. After a reboot the runtime copy is gone,
+ * so the newest readable record on the flash drive is used.
+ */
+function readPowerHistory(): ?array
+{
+    $file = RSM_RUNTIME . '/last-power.json';
+
+    if (file_exists($file) || is_link($file)) {
+        return readHistoryRecord($file);
+    }
+
+    foreach (persistentHistoryFiles() as $file) {
+        $history = readHistoryRecord($file);
+
+        if ($history !== null) {
+            return $history;
+        }
+    }
+
+    return null;
 }
 
 function jobStatus(): never

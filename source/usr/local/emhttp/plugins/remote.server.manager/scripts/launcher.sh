@@ -45,6 +45,9 @@ rsm_check_no_pending || exit $?
 
 archive_power_operation "$RUNTIME" || exit 78
 
+# Catches up on an interrupted operation or an earlier flash failure.
+persist_power_operation "$RUNTIME" || true
+
 JOB_ID=$(cat /proc/sys/kernel/random/uuid)
 STARTED=$(date +%s)
 

@@ -5,6 +5,19 @@ documented in this file.
 
 The project is currently in its development phase.
 
+## [0.9.0-dev] - 2026-12-22
+
+### Added
+
+- Persistent power history: the last 50 server starts are kept
+  on the flash drive (`history/`) and listed in the WebGUI with
+  date, server, result, duration and log. Older records are
+  removed automatically. History problems only cause a warning
+  and never block a start.
+- "Last Power Operation" is still shown after a reboot.
+- Syslog messages (tag `remote-server-manager`) for each step of
+  a server start, including the job ID.
+
 ## [0.8.1-dev] - 2026-12-21
 
 ### Fixed
