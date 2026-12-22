@@ -70,6 +70,9 @@ Title="Remote Server Manager"
             shut the server down.
         </p>
         <textarea id="rsm-shutdown-command" rows="8" readonly spellcheck="false"></textarea>
+        <button type="button" id="rsm-shutdown-copy">
+            <i class="fa fa-clipboard"></i> Copy to Clipboard
+        </button>
 
         <p>Then test the connection. The test does not shut anything down.</p>
 

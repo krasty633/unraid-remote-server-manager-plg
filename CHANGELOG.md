@@ -5,7 +5,7 @@ documented in this file.
 
 The project is currently in its development phase.
 
-## [2026.12.23] - 2026-12-23
+## [2026.12.24] - 2026-12-24
 
 ### Added
 
@@ -16,7 +16,8 @@ The project is currently in its development phase.
   timeout, a warning is shown.
 - *Shutdown Setup*: creates an SSH key that can only test the
   connection and shut the server down, shows the command that
-  installs it, and pins the host key of the server.
+  installs it with a copy button, and pins the host key of
+  the server.
 - A shutdown is confirmed by typing a lowercase `y`. The dialog
   warns if this host has shares of the server mounted.
 - Server settings *Shutdown Timeout* and *SSH Port*.

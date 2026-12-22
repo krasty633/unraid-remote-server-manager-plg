@@ -36,6 +36,47 @@
         );
     }
 
+    // The clipboard API exists only over HTTPS. The WebGUI is often
+    // opened over HTTP, where copying the selected text still works.
+    function copySelected(field) {
+        field.focus();
+        field.select();
+
+        try {
+            return document.execCommand('copy');
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function showCopied(copied) {
+        setStatus(
+            copied
+                ? 'Command copied'
+                : 'Copying was blocked by the browser. ' +
+                    'The command is selected, press Ctrl+C.',
+            copied ? 'success' : 'error'
+        );
+    }
+
+    function copyCommand() {
+        const field = $('#rsm-shutdown-command')[0];
+
+        if (!field.value) {
+            return;
+        }
+
+        if (!navigator.clipboard || !window.isSecureContext) {
+            showCopied(copySelected(field));
+            return;
+        }
+
+        navigator.clipboard.writeText(field.value).then(
+            () => showCopied(true),
+            () => showCopied(copySelected(field))
+        );
+    }
+
     function askForHostKey(name, data, onAccept) {
         window.rsmDialog.confirm(
             (data.changed
@@ -127,6 +168,8 @@
 
     $(function () {
         $('#rsm-shutdown-setup-open').on('click', open);
+
+        $('#rsm-shutdown-copy').on('click', copyCommand);
 
         $('#rsm-shutdown-command').on('focus', function () {
             this.select();
