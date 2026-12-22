@@ -5,6 +5,16 @@ documented in this file.
 
 The project is currently in its development phase.
 
+## [2026.12.25] - 2026-12-25
+
+### Changed
+
+- The power history shows the newest five entries. *Show all*
+  opens the full list and *Show less* closes it again. The last
+  50 operations are still kept.
+- The rows of the power history are lower.
+- A log opened from the power history is scrolled into view.
+
 ## [2026.12.24] - 2026-12-24
 
 ### Added

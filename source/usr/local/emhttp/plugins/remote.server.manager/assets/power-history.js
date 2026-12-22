@@ -4,6 +4,11 @@
     const endpoint =
         '/plugins/remote.server.manager/include/backend.php';
 
+    // Newest records that stay visible while the list is collapsed.
+    const COLLAPSED_ROWS = 5;
+
+    let records = [];
+    let expanded = false;
     let latestList = 0;
     let latestLog = 0;
 
@@ -71,8 +76,26 @@
         );
     }
 
+    function renderRecords() {
+        const visible = expanded
+            ? records
+            : records.slice(0, COLLAPSED_ROWS);
+
+        $('#rsm-history-records').empty().append(visible.map(row));
+
+        $('#rsm-history-toggle')
+            .text(expanded ? 'Show less' : 'Show all (' + records.length + ')')
+            .attr('aria-expanded', String(expanded))
+            .prop('hidden', records.length <= COLLAPSED_ROWS);
+    }
+
+    function scrollToElement(selector) {
+        $(selector)[0]?.scrollIntoView({ block: 'nearest' });
+    }
+
     function render(data) {
-        $('#rsm-history-records').empty().append(data.records.map(row));
+        records = data.records;
+        renderRecords();
 
         const notes = [];
 
@@ -113,6 +136,7 @@
         function show(log) {
             if (current === latestLog) {
                 $('#rsm-history-log').text(log);
+                scrollToElement('#rsm-history-details');
             }
         }
 
@@ -140,6 +164,14 @@
 
     window.rsmPowerHistory = { refresh: refresh };
 
-    $(refresh);
+    $(function () {
+        $('#rsm-history-toggle').on('click', function () {
+            expanded = !expanded;
+            renderRecords();
+            scrollToElement('#rsm-history-toggle');
+        });
+
+        refresh();
+    });
 
 })(jQuery);

@@ -148,6 +148,15 @@ Title="Remote Server Manager"
     text-align: left;
 }
 
+.rsm-history-table td {
+    padding: 4px 10px;
+}
+
+.rsm-history-table td button {
+    margin: 0;
+    padding: 4px 12px;
+}
+
 .rsm-history-table td:first-child {
     width: auto;
     font-weight: normal;
@@ -254,6 +263,8 @@ Title="Remote Server Manager"
         </thead>
         <tbody id="rsm-history-records"></tbody>
     </table>
+
+    <button type="button" id="rsm-history-toggle" aria-controls="rsm-history-records" hidden></button>
 
     <p id="rsm-history-status" role="status">Loading...</p>
 

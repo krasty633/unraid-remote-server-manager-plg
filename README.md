@@ -230,7 +230,8 @@ marker is kept as `state/server-start.resolved.json`.
 Each server start and shutdown is saved with result, duration
 and log in
 `/boot/config/plugins/remote.server.manager/history/`. The
-last 50 records are kept. The history is informational: if
+last 50 records are kept. The WebGUI lists the newest five;
+*Show all* opens the rest. The history is informational: if
 it cannot be written, the start still runs and a warning is
 logged. If the Unraid host itself loses power during a
 start, that start is missing from the history; the pending

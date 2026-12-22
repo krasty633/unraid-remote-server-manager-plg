@@ -22,7 +22,7 @@ function create() {
     item.api = {
         item,
         text(value) { item.text = value; return item.api; },
-        attr() { return item.api; },
+        attr(name, value) { item.props[name] = value; return item.api; },
         prop(name, value) { item.props[name] = value; return item.api; },
         on(event, handler) { item.handlers[event] = handler; return item.api; },
         empty() { item.children = []; return item.api; },
@@ -115,4 +115,40 @@ assert.equal(text('#rsm-history-status'), 'Power history unavailable.');
 assert.equal(rows().length, 2);
 console.log('PASS 04 - Failed refresh keeps the list');
 
-console.log('\nSUCCESS - All 4 power history UI tests passed');
+const many = count => Array.from(
+    { length: count },
+    (_, index) => record('r' + index, 'completed', index)
+);
+const refreshWith = count => {
+    window.rsmPowerHistory.refresh();
+    requests.at(-1).succeed({ ok: true, records: many(count), unreadable: 0 });
+};
+const toggle = $('#rsm-history-toggle').item;
+
+refreshWith(5);
+assert.equal(rows().length, 5);
+assert.equal(toggle.props.hidden, true);
+
+refreshWith(6);
+assert.equal(rows().length, 5);
+assert.equal(rows()[0].children[4].text, '00:00:00');
+assert.equal(toggle.props.hidden, false);
+assert.equal(toggle.text, 'Show all (6)');
+assert.equal(toggle.props['aria-expanded'], 'false');
+console.log('PASS 05 - Only the newest five records shown');
+
+toggle.handlers.click();
+assert.equal(rows().length, 6);
+assert.equal(toggle.text, 'Show less');
+assert.equal(toggle.props['aria-expanded'], 'true');
+
+refreshWith(50);
+assert.equal(rows().length, 50);
+assert.equal(text('#rsm-history-log'), '[Beginning of log removed]\nold log');
+
+toggle.handlers.click();
+assert.equal(rows().length, 5);
+assert.equal(toggle.text, 'Show all (50)');
+console.log('PASS 06 - Expanded list and open log survive a refresh');
+
+console.log('\nSUCCESS - All 6 power history UI tests passed');
