@@ -184,7 +184,7 @@ network.
 ### Remote shutdown
 
 A shutdown runs `shutdown -h now` on the target over SSH. On
-Unraid this stops containers, virtual machines and the array
+Unraid this stops containers, virtual machines and all storage
 first. No KVM is involved. To set it up:
 
 1. Enable SSH on the target (Unraid: *Settings > Management
