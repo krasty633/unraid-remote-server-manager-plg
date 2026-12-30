@@ -594,6 +594,10 @@
 
         window.rsmDialog.confirm(message, function () {
             if (!config || requesting || !isDirty()) {
+                window.rsmDialog.alert(
+                    'Nothing was saved. The configuration was ' +
+                    'reloaded or is still being processed.'
+                );
                 return;
             }
 

@@ -33,11 +33,16 @@ function createEnvironment() {
     let configBusy = false;
     let confirmed = true;
     let typedMessage = null;
+    let answer = null;
+    let cardPresent = true;
+    let ready = null;
     const alerts = [];
 
     const document = {};
 
     function element(selector) {
+        selector = selector.replace(/\[.*\]$/, '');
+
         if (!elements.has(selector)) {
             elements.set(selector, {
                 disabled: true,
@@ -75,6 +80,7 @@ function createEnvironment() {
 
     function $(selector) {
         if (typeof selector === 'function') {
+            ready = selector;
             return;
         }
 
@@ -83,6 +89,8 @@ function createEnvironment() {
             : selector;
 
         const api = {
+            length: cardPresent ? 1 : 0,
+
             text(value) {
                 if (value === undefined) {
                     return item.textValue || '';
@@ -140,12 +148,19 @@ function createEnvironment() {
 
         const request = {
             data: options.data,
-            callbacks
+            callbacks,
+            aborted: false
         };
 
         requests.push(request);
 
         const chain = {
+            abort() {
+                request.aborted = true;
+                callbacks.fail({ status: 0 });
+                callbacks.always();
+            },
+
             done(fn) {
                 callbacks.done = fn;
                 return chain;
@@ -185,7 +200,9 @@ function createEnvironment() {
         // browser fallback.
         rsmDialog: {
             confirm: (message, onConfirm) => {
-                if (confirmed) {
+                if (confirmed === 'later') {
+                    answer = onConfirm;
+                } else if (confirmed) {
                     onConfirm();
                 }
             },
@@ -204,7 +221,9 @@ function createEnvironment() {
         jQuery: $,
         window,
         document,
-        Date: { now: () => now },
+        Date: class extends Date {
+            static now() { return now; }
+        },
         setInterval: () => {},
         console
     });
@@ -265,6 +284,22 @@ function createEnvironment() {
         clickPower,
         alerts,
         typedMessage: () => typedMessage,
+
+        clickStart() {
+            handlers.get('click:.rsm-start-button')
+                .call(element('.rsm-start-button'));
+        },
+
+        clickResolve() {
+            handlers.get('click:#rsm-pending-resolve')
+                .call(element('#rsm-pending-resolve'));
+        },
+
+        proceed: () => answer(),
+
+        // The page start-up sends a status request.
+        poll: () => ready(),
+        removeCard() { cardPresent = false; },
 
         clickShutdown() {
             handlers.get('click:.rsm-shutdown-button')
@@ -695,7 +730,139 @@ function answerPrecheck(env, data) {
     pass('Confirmed shutdown sent, failure shown as a warning');
 }
 
-assert.equal(passed, 33);
+console.log('\n=== Answers Given After a Delay ===');
+
+function openStartDialog() {
+    const env = createEnvironment();
+
+    env.status('enabled', 'present');
+    env.setConfirmed('later');
+    env.clickStart();
+
+    return env;
+}
+
+const starts = env => env.requests.filter(
+    request => request.data.operation === 'server_start'
+).length;
+
+{
+    const env = openStartDialog();
+
+    env.setOverviewBusy(true);
+    assert.equal(env.element('.rsm-start-button').disabled, true);
+    env.proceed();
+
+    assert.equal(starts(env), 1);
+    assert.equal(env.alerts.length, 0);
+    pass('KVM check does not drop a confirmed start');
+}
+
+{
+    const env = openStartDialog();
+
+    env.poll();
+    const poll = env.requests.at(-1);
+    assert.equal(poll.data.action, 'job_status');
+    env.proceed();
+
+    assert.equal(poll.aborted, true);
+    assert.equal(starts(env), 1);
+    assert.equal(env.requests.at(-1).data.operation, 'server_start');
+    assert.equal(env.element('.rsm-start-button').disabled, true);
+    pass('Status request does not drop a confirmed start');
+}
+
+for (const [name, change, message] of [
+    ['server online', env => {
+        env.element('.rsm-network-status strong').textValue = 'ONLINE';
+    }, /already online/],
+    ['server powered on', env => {
+        env.element('.rsm-kvm-power strong').textValue = 'ON';
+    }, /already powered on/],
+    ['other operation', env => {
+        env.status('enabled', 'present', { active: true });
+    }, /operation is running/],
+    ['pending start', env => {
+        env.status('enabled', 'present', { power_pending: true });
+    }, /unconfirmed/],
+    ['power management off', env => {
+        env.status('disabled', 'absent');
+    }, /not enabled/],
+    ['status unavailable', env => {
+        env.window.rsmOperations.refreshStatus();
+    }, /status is unavailable/],
+    ['stale status', env => env.advanceTime(10001), /out of date/],
+    ['KVM switching', env => env.setKvmBusy(true), /being switched/],
+    ['changed configuration', env => {
+        env.element('.rsm-overview-card')
+            .attrs['data-revision'] = 'b'.repeat(64);
+    }, /configuration changed/],
+    ['overview reload', env => env.removeCard(), /being reloaded/]
+]) {
+    const env = openStartDialog();
+
+    change(env);
+    env.proceed();
+
+    assert.equal(starts(env), 0);
+    assert.equal(env.alerts.length, 1);
+    assert.match(env.alerts[0], /^Nothing was sent\. /);
+    assert.match(env.alerts[0], message);
+    pass(`Refused start is explained: ${name}`);
+}
+
+{
+    const env = createEnvironment();
+
+    env.status('disabled', 'absent');
+    env.setConfirmed('later');
+    env.clickPower(true);
+    env.setOverviewBusy(true);
+    env.proceed();
+    assert.equal(
+        env.requests.at(-1).data.action, 'power_settings_save'
+    );
+
+    const refused = createEnvironment();
+
+    refused.status('disabled', 'absent');
+    refused.setConfirmed('later');
+    refused.clickPower(true);
+    refused.setConfigBusy(true);
+    refused.proceed();
+    assert.equal(refused.requests.at(-1).data.action, 'job_status');
+    assert.match(refused.alerts[0], /being edited/);
+    pass('Power setting is sent or its refusal explained');
+}
+
+{
+    const pending = {
+        power_pending: true,
+        pending_operation: { resolvable: true, started_at: 5 }
+    };
+    const env = createEnvironment();
+
+    env.status('enabled', 'present', pending);
+    env.setConfirmed('later');
+    env.clickResolve();
+    env.setOverviewBusy(true);
+    env.proceed();
+    assert.equal(env.requests.at(-1).data.action, 'pending_resolve');
+    assert.equal(env.requests.at(-1).data.started_at, '5');
+
+    const refused = createEnvironment();
+
+    refused.status('enabled', 'present', pending);
+    refused.setConfirmed('later');
+    refused.clickResolve();
+    refused.status('enabled', 'present');
+    refused.proceed();
+    assert.match(refused.alerts[0], /no unconfirmed start/);
+    pass('Pending resolution is sent or its refusal explained');
+}
+
+assert.equal(passed, 47);
 
 console.log(
     `\nSUCCESS - All ${passed} power state UI tests passed`

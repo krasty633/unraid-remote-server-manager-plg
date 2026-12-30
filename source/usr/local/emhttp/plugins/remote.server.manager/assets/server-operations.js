@@ -5,6 +5,7 @@
         '/plugins/remote.server.manager/include/backend.php';
 
     let requesting = false;
+    let statusRequest = null;
     let submitting = false;
     let active = true;
     let powerEnabled = false;
@@ -69,15 +70,114 @@
             !window.rsmServerOverview.isBusy();
     }
 
+    // The blocker functions return why an action is not possible, or
+    // null. Background checks do not count: the backend waits for
+    // them, so they must not discard an answer the user has given.
+    function operationBlocker() {
+        if (submitting) {
+            return 'Another request is being sent.';
+        }
+
+        if (statusObservedAt === 0) {
+            return 'The operation status is unavailable.';
+        }
+
+        if (active) {
+            return 'Another operation is running.';
+        }
+
+        if (!hasFreshStatus()) {
+            return 'The operation status is out of date.';
+        }
+
+        if (window.rsmKvmSwitch.isBusy()) {
+            return 'The KVM port is being switched.';
+        }
+
+        return null;
+    }
+
+    function startBlocker(card, revision) {
+        const reason = operationBlocker();
+
+        if (reason) {
+            return reason;
+        }
+
+        if (powerPending) {
+            return 'An earlier start is still unconfirmed.';
+        }
+
+        if (!powerEnabled) {
+            return 'Power management is not enabled.';
+        }
+
+        if (!card.length) {
+            return 'The server overview is being reloaded.';
+        }
+
+        if (!/^[a-f0-9]{64}$/.test(revision || '') ||
+            card.attr('data-revision') !== revision) {
+            return 'The server configuration changed.';
+        }
+
+        const network = card.find('.rsm-network-status strong').text();
+
+        if (network === 'ONLINE') {
+            return 'The server is already online.';
+        }
+
+        if (network !== 'UNREACHABLE') {
+            return 'The network status of the server is not known.';
+        }
+
+        if (Date.now() - Number(
+            card.attr('data-network-observed-at') || 0
+        ) > 45000) {
+            return 'The network status of the server is out of date.';
+        }
+
+        if (card.find('.rsm-kvm-power strong').text() === 'ON') {
+            return 'The server is already powered on.';
+        }
+
+        if (card.find('.rsm-kvm-selection strong').text() ===
+            'PORT MISMATCH') {
+            return 'The KVM port does not match the configuration.';
+        }
+
+        return null;
+    }
+
+    function pendingBlocker() {
+        const reason = operationBlocker();
+
+        if (reason) {
+            return reason;
+        }
+
+        return powerPending && pendingOperation?.resolvable === true
+            ? null
+            : 'There is no unconfirmed start to resolve.';
+    }
+
     function canResolvePending() {
-        return !isBusy() &&
-            !requesting &&
-            hasFreshStatus() &&
-            powerPending &&
-            pendingOperation !== null &&
-            pendingOperation.resolvable === true &&
-            !window.rsmKvmSwitch.isBusy() &&
-            !window.rsmServerOverview.isBusy();
+        return !requesting &&
+            !window.rsmServerOverview.isBusy() &&
+            pendingBlocker() === null;
+    }
+
+    function reportBlocked(reason) {
+        window.rsmDialog.alert('Nothing was sent. ' + reason);
+    }
+
+    // A status response from before the request would show the old
+    // state as current, so a running status request is dropped.
+    function beginSubmit() {
+        statusRequest?.abort();
+
+        submitting = true;
+        updateButtons();
     }
 
     function describePending() {
@@ -99,23 +199,42 @@
             ' (' + started + ')';
     }
 
-    function canChangePowerSetting(enabled) {
-        if (requesting ||
-            !canSwitchKvm() ||
-            !window.rsmServerConfig ||
-            window.rsmServerConfig.isBusy() ||
-            persistentState === 'unknown' ||
-            persistentState === 'unavailable' ||
+    function powerSettingBlocker(enabled) {
+        const reason = operationBlocker();
+
+        if (reason) {
+            return reason;
+        }
+
+        if (powerPending) {
+            return 'An earlier start is still unconfirmed.';
+        }
+
+        if (!window.rsmServerConfig ||
+            window.rsmServerConfig.isBusy()) {
+            return 'The server configuration is being edited.';
+        }
+
+        if (['unknown', 'unavailable'].includes(persistentState) ||
             runtimeState === 'unknown') {
-            return false;
+            return 'The saved setting is not available.';
         }
 
-        if (enabled) {
-            return !powerEnabled;
+        if (enabled
+            ? powerEnabled
+            : persistentState === 'disabled' &&
+                runtimeState === 'absent') {
+            return 'Power management is already ' +
+                (enabled ? 'enabled.' : 'disabled.');
         }
 
-        return persistentState !== 'disabled' ||
-            runtimeState !== 'absent';
+        return null;
+    }
+
+    function canChangePowerSetting(enabled) {
+        return !requesting &&
+            !window.rsmServerOverview.isBusy() &&
+            powerSettingBlocker(enabled) === null;
     }
 
     const PERSISTENT_LABELS = {
@@ -211,29 +330,10 @@
             const button = $(this);
             const card = button.closest('.rsm-overview-card');
 
-            const network = card
-                .find('.rsm-network-status strong').text();
-
-            const power = card
-                .find('.rsm-kvm-power strong').text();
-
-            const selection = card
-                .find('.rsm-kvm-selection strong').text();
-
-            const networkAt = Number(
-                card.attr('data-network-observed-at') || 0
-            );
-
             button.prop('disabled',
-                blocked ||
-                !/^[a-f0-9]{64}$/.test(
-                    card.attr('data-revision') || ''
-                ) ||
+                window.rsmServerOverview.isBusy() ||
                 button.attr('data-eligible') !== 'true' ||
-                network !== 'UNREACHABLE' ||
-                Date.now() - networkAt > 45000 ||
-                power === 'ON' ||
-                selection === 'PORT MISMATCH'
+                startBlocker(card, card.attr('data-revision')) !== null
             );
         });
 
@@ -374,7 +474,7 @@
 
         requesting = true;
 
-        request({
+        statusRequest = request({
             action: 'job_status'
         }).done(function (data) {
             if (data.ok === true) {
@@ -385,6 +485,7 @@
         }).fail(invalidateStatus)
           .always(function () {
               requesting = false;
+              statusRequest = null;
               updateButtons();
           });
     }
@@ -412,11 +513,6 @@
             return;
         }
 
-        if (requesting) {
-            window.rsmDialog.alert('Status refresh in progress. Please retry.');
-            return;
-        }
-
         const serverId = $(this).attr('data-server-id');
         const serverName = $(this).attr('data-server-name');
         const revision = $(this)
@@ -432,17 +528,20 @@
             return;
         }
 
-        const button = this;
-
         window.rsmDialog.confirm('Start ' + serverName + '?', function () {
-            updateButtons();
+            // The overview may have been rebuilt since the click.
+            const reason = startBlocker(
+                $('.rsm-overview-card[data-server-id="' +
+                    serverId + '"]'),
+                revision
+            );
 
-            if (button.disabled || requesting) {
+            if (reason) {
+                reportBlocked(reason);
                 return;
             }
 
-            submitting = true;
-            updateButtons();
+            beginSubmit();
 
             $('#rsm-operation').text('REQUESTING ' + serverName);
 
@@ -496,8 +595,7 @@
     }
 
     function submitShutdown(id, name, revision) {
-        submitting = true;
-        updateButtons();
+        beginSubmit();
 
         $('#rsm-operation').text('REQUESTING SHUTDOWN ' + name);
 
@@ -571,11 +669,10 @@
             window.rsmDialog.confirmTyped(
                 shutdownMessage(name, data.mounts),
                 function () {
-                    if (isBusy()) {
-                        window.rsmDialog.alert(
-                            'Another operation is running. ' +
-                            'Nothing was sent.'
-                        );
+                    const reason = operationBlocker();
+
+                    if (reason) {
+                        reportBlocked(reason);
                         return;
                     }
 
@@ -610,12 +707,14 @@
             : 'Disable persistent power management?';
 
         window.rsmDialog.confirm(message, function () {
-            if (!canChangePowerSetting(enabled)) {
+            const reason = powerSettingBlocker(enabled);
+
+            if (reason) {
+                reportBlocked(reason);
                 return;
             }
 
-            submitting = true;
-            updateButtons();
+            beginSubmit();
 
             request({
                 action: 'power_settings_save',
@@ -659,12 +758,14 @@
             'Mark as resolved?';
 
         window.rsmDialog.confirm(message, function () {
-            if (!canResolvePending()) {
+            const reason = pendingBlocker();
+
+            if (reason) {
+                reportBlocked(reason);
                 return;
             }
 
-            submitting = true;
-            updateButtons();
+            beginSubmit();
 
             request({
                 action: 'pending_resolve',
