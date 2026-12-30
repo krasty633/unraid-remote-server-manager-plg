@@ -20,8 +20,18 @@ function pass(name) {
     console.log(`PASS ${String(passed).padStart(2, '0')} - ${name}`);
 }
 
+// Answers are handled after the closing animation.
+let timers = [];
+
+function runTimers() {
+    timers.splice(0).forEach(callback => callback());
+}
+
 function load(window) {
-    vm.runInNewContext(source, { window });
+    vm.runInNewContext(source, {
+        window,
+        setTimeout: callback => { timers.push(callback); }
+    });
     return window.rsmDialog;
 }
 
@@ -40,10 +50,13 @@ function load(window) {
     assert.equal(confirmed, 0);
 
     callback();
+    assert.equal(confirmed, 0);
+    runTimers();
     assert.equal(confirmed, 1);
     pass('SweetAlert confirm escapes text and runs callback');
 
     callback(false);
+    runTimers();
     assert.equal(confirmed, 1);
     pass('SweetAlert cancel does not run callback');
 
@@ -67,6 +80,7 @@ function load(window) {
         dialog.confirmTyped('Shut down?', () => confirmed++);
         assert.equal(options.type, 'input');
         callback(answer);
+        runTimers();
     }
 
     assert.equal(confirmed, 0);
@@ -76,6 +90,8 @@ function load(window) {
 
     dialog.confirmTyped('Shut down?', () => confirmed++);
     callback('y');
+    assert.equal(confirmed, 0);
+    runTimers();
     assert.equal(confirmed, 1);
     assert.equal(closed, 3);
     pass('SweetAlert typed confirmation accepts y');

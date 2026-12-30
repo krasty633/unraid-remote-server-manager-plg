@@ -5,6 +5,20 @@ documented in this file.
 
 The project is currently in its development phase.
 
+## [2026.12.30] - 2026-12-30
+
+### Fixed
+
+- A confirmed start is no longer dropped silently when a
+  background check happens to run. The same applies to
+  *Power Management* and *Mark as resolved*.
+- If a confirmed action is not possible any more, a message
+  says why and that nothing was sent.
+- Messages shown right after a confirmation are no longer
+  hidden together with the confirmation dialog.
+- A start that gives up because the KVM is busy says so in
+  the log.
+
 ## [2026.12.25] - 2026-12-25
 
 ### Changed

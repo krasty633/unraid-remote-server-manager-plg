@@ -22,6 +22,10 @@
 
 <CHANGES>
 ### &version;
+- A confirmed start is no longer dropped during background checks.
+- If a confirmed action is not possible, a message says why.
+
+### 2026.12.25
 - Power history shows the newest five entries, Show all opens the rest.
 
 ### 2026.12.24

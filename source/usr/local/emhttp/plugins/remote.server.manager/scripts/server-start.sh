@@ -66,7 +66,10 @@ fi
 
 # Wait briefly: the KVM status request holds this lock for a moment.
 exec 9>"$LOCK"
-flock -w "${RSM_KVM_LOCK_WAIT:-15}" 9 || exit 75
+if ! flock -w "${RSM_KVM_LOCK_WAIT:-15}" 9; then
+    log "ERROR - KVM controller busy, no power command sent" >&2
+    exit 75
+fi
 
 # Checkpoint 1: before contacting the KVM.
 rsm_check_storage && rsm_check_power && rsm_check_no_pending ||

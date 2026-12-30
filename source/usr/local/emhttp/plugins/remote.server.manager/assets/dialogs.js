@@ -5,6 +5,10 @@
     // (window.swal), whose callback runs only on confirmation; without
     // it the browser dialogs are used.
 
+    // SweetAlert closes with a fade-out that also hides a dialog opened
+    // meanwhile, so the answer is handled once it has finished.
+    const CLOSE_DELAY = 300;
+
     function hasSwal() {
         return typeof window.swal === 'function';
     }
@@ -40,7 +44,7 @@
                 closeOnConfirm: true
             }, function (isConfirm) {
                 if (isConfirm !== false) {
-                    onConfirm();
+                    setTimeout(onConfirm, CLOSE_DELAY);
                 }
             });
         },
@@ -80,7 +84,7 @@
 
                 if (answer === 'y') {
                     window.swal.close();
-                    onConfirm();
+                    setTimeout(onConfirm, CLOSE_DELAY);
                 } else if (answer === 'N' || answer === '') {
                     window.swal.close();
                 } else {
